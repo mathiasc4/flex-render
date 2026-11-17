@@ -269,6 +269,100 @@
         }
 
         /**
+         * Creates an HTML canvas element which this Drawer will be drawing into.
+         *
+         * @private
+         * @override
+         * @returns {HTMLCanvasElement} The HTML canvas element.
+         */
+        _createDrawingElement() {
+            // Navigator has viewer parent reference
+            // todo: what about reference strip??
+            this._isNavigatorDrawer = !!this.viewer.viewer;
+
+            if (this._isNavigatorDrawer) {
+                this.options.debug = false;
+                this.options.handleNavigator = false;
+            }
+
+            // todo better handling, build-in ID does not comply to syntax... :/
+            this._id = this.constructor.generateId();
+
+            // SETUP FlexRenderer
+            const rendererOptions = $.extend(
+                // Default
+                {
+                    debug: false,
+                    webGLPreferredVersion: "2.0",
+                    sharedContextKey: null,
+                },
+                // User-defined
+                this.options,
+                // Required
+                {
+                    redrawCallback: () => {
+                        // Shader-internal UI controls (color picker, sliders, opacity, etc.)
+                        // mutate this drawer's shader instances directly and route the redraw
+                        // through here. The navigator's drawer has its own shader instances
+                        // with their own state, so we mirror the change AND kick the navigator's
+                        // own animation loop — without nav.forceRedraw(), glDrawing() never runs
+                        // on the nav controls and the _needsLoad=true left by .set() never flushes.
+                        // Gated on the (opt-in, default-true) handleNavigator option; skipped on
+                        // the navigator drawer itself which has handleNavigator forced to false.
+                        if (this.options.handleNavigator && this.viewer.navigator) {
+                            this._syncNavigatorShaderState();
+                            this.viewer.navigator.forceRedraw();
+                        }
+                        this.viewer.forceRedraw();
+                    },
+                    refetchCallback: (request) => this._handleRefetchRequest(request),
+                    uniqueId: "osd_" + this._id,
+                    sharedContextKey: this.options.sharedContextKey,
+                    // TODO: problem when navigator renders first
+                    // Navigator must not have the handler since it would attempt to define the controls twice
+                    htmlHandler: this._isNavigatorDrawer ? null : this.options.htmlHandler,
+                    // However, navigator must have interactive same as parent renderer to bind events to the controls
+                    interactive: this._isNavigatorDrawer ? false : !!this.options.htmlHandler,
+                    canvasOptions: {
+                        stencil: true
+                    }
+                }
+            );
+
+            this.renderer = new $.FlexRenderer(rendererOptions);
+            this.renderer.drawer = this;
+
+            this.renderer.setDataBlendingEnabled(true); // enable alpha blending
+            this.webGLVersion = this.renderer.webglVersion;
+            this.debug = rendererOptions.debug;
+
+            const canvas = this.renderer.getPresentationCanvas();
+            let viewportSize = this._calculateCanvasSize();
+
+            // SETUP CANVASES
+            this._setupCanvases();
+
+            canvas.width = viewportSize.x;
+            canvas.height = viewportSize.y;
+
+            this._refreshDrawReadyState();
+
+            this._interactionOptions = this._normalizeInteractionOptions(
+                this._isNavigatorDrawer ? false : this.options.interaction
+            );
+
+            if (this._interactionOptions.enabled) {
+                this.setInteractionOptions(this._interactionOptions, {
+                    notify: true,
+                    redraw: false,
+                    reason: "drawer-init-interaction"
+                });
+            }
+
+            return canvas;
+        }
+
+        /**
          * Override the default configuration: the renderer will use given shaders,
          * supplied with data from collection of TiledImages, to render.
          * TiledImages are treated only as data sources, the rendering outcome is fully in controls of the shader specs.
@@ -2870,94 +2964,6 @@
          */
         canRotate() {
             return true;
-        }
-
-        /**
-         * Creates an HTML element into which will be drawn.
-         * @private
-         * @returns {HTMLCanvasElement} the canvas to draw into
-         */
-        _createDrawingElement() {
-            // Navigator has viewer parent reference
-            // todo: what about reference strip??
-            this._isNavigatorDrawer = !!this.viewer.viewer;
-            if (this._isNavigatorDrawer) {
-                this.options.debug = false;
-                this.options.handleNavigator = false;
-            }
-
-            // todo better handling, build-in ID does not comply to syntax... :/
-            this._id = this.constructor.generateId();
-
-            // SETUP FlexRenderer
-            const rendererOptions = $.extend(
-                // Default
-                {
-                    debug: false,
-                    webGLPreferredVersion: "2.0",
-                    sharedContextKey: null,
-                },
-                // User-defined
-                this.options,
-                // Required
-                {
-                    redrawCallback: () => {
-                        // Shader-internal UI controls (color picker, sliders, opacity, etc.)
-                        // mutate this drawer's shader instances directly and route the redraw
-                        // through here. The navigator's drawer has its own shader instances
-                        // with their own state, so we mirror the change AND kick the navigator's
-                        // own animation loop — without nav.forceRedraw(), glDrawing() never runs
-                        // on the nav controls and the _needsLoad=true left by .set() never flushes.
-                        // Gated on the (opt-in, default-true) handleNavigator option; skipped on
-                        // the navigator drawer itself which has handleNavigator forced to false.
-                        if (this.options.handleNavigator && this.viewer.navigator) {
-                            this._syncNavigatorShaderState();
-                            this.viewer.navigator.forceRedraw();
-                        }
-                        this.viewer.forceRedraw();
-                    },
-                    refetchCallback: (request) => this._handleRefetchRequest(request),
-                    uniqueId: "osd_" + this._id,
-                    sharedContextKey: this.options.sharedContextKey,
-                    // TODO: problem when navigator renders first
-                    // Navigator must not have the handler since it would attempt to define the controls twice
-                    htmlHandler: this._isNavigatorDrawer ? null : this.options.htmlHandler,
-                    // However, navigator must have interactive same as parent renderer to bind events to the controls
-                    interactive: this._isNavigatorDrawer ? false : !!this.options.htmlHandler,
-                    canvasOptions: {
-                        stencil: true
-                    }
-                });
-            this.renderer = new $.FlexRenderer(rendererOptions);
-            this.renderer.drawer = this;
-
-            this.renderer.setDataBlendingEnabled(true); // enable alpha blending
-            this.webGLVersion = this.renderer.webglVersion;
-            this.debug = rendererOptions.debug;
-
-            const canvas = this.renderer.getPresentationCanvas();
-            let viewportSize = this._calculateCanvasSize();
-
-            // SETUP CANVASES
-            this._setupCanvases();
-
-            canvas.width = viewportSize.x;
-            canvas.height = viewportSize.y;
-            this._refreshDrawReadyState();
-
-            this._interactionOptions = this._normalizeInteractionOptions(
-                this._isNavigatorDrawer ? false : this.options.interaction
-            );
-
-            if (this._interactionOptions.enabled) {
-                this.setInteractionOptions(this._interactionOptions, {
-                    notify: true,
-                    redraw: false,
-                    reason: "drawer-init-interaction"
-                });
-            }
-
-            return canvas;
         }
 
         /**
