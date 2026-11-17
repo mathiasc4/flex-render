@@ -175,6 +175,43 @@
         }
 
         /**
+         * Checks whether the Drawer implementation with the provided options is supported by the browser.
+         *
+         * FlexDrawer is considered supported by the browser if the browser supports the `canvas` HTML element
+         * and the selected WebGL version.
+         *
+         * @override
+         * @param {*} [options={}] - Drawer options, if available.
+         * @returns {boolean} True if the Drawer implementation is supported by the browser. False otherwise.
+         */
+        static isSupported(options = {}) {
+            const rendererClass = $.FlexRenderer;
+
+            if (rendererClass && typeof rendererClass.ensureRuntimeSupport === "function") {
+                try {
+                    return !!rendererClass.ensureRuntimeSupport({
+                        webGLPreferredVersion: options.webGLPreferredVersion || "2.0",
+                        force: options.force === true,
+                        throwOnFailure: false,
+                        debug: !!options.debug,
+                    }).ok;
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            let canvasElement = document.createElement('canvas');
+            let webglContext = $.isFunction(canvasElement.getContext) && canvasElement.getContext('webgl');
+            let ext = webglContext && webglContext.getExtension('WEBGL_lose_context');
+
+            if (ext) {
+                ext.loseContext();
+            }
+
+            return !!(webglContext);
+        }
+
+        /**
          * Generates a unique ID number.
          *
          * @returns {number}
@@ -2833,34 +2870,6 @@
          */
         canRotate() {
             return true;
-        }
-
-        /**
-         * @returns {Boolean} true if canvas and webgl are supported
-         */
-        static isSupported(options = {}) {
-            const rendererClass = $.FlexRenderer;
-            if (rendererClass && typeof rendererClass.ensureRuntimeSupport === "function") {
-                try {
-                    return !!rendererClass.ensureRuntimeSupport({
-                        webGLPreferredVersion: options.webGLPreferredVersion || "2.0",
-                        force: options.force === true,
-                        throwOnFailure: false,
-                        debug: !!options.debug,
-                    }).ok;
-                } catch (e) {
-                    return false;
-                }
-            }
-
-            let canvasElement = document.createElement('canvas');
-            let webglContext = $.isFunction(canvasElement.getContext) &&
-                canvasElement.getContext('webgl');
-            let ext = webglContext && webglContext.getExtension('WEBGL_lose_context');
-            if (ext) {
-                ext.loseContext();
-            }
-            return !!(webglContext);
         }
 
         /**
