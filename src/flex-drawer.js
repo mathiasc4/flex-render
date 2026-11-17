@@ -141,18 +141,6 @@
         }
 
         /**
-         * A unique ID number getter.
-         *
-         * Every read returns a new unique ID number.
-         *
-         * @type {number}
-         * @readonly
-         */
-        static get idGenerator() {
-            return this._idCounter++;
-        }
-
-        /**
          * Drawer type.
          * @returns {String}
          */
@@ -279,7 +267,7 @@
                 shader = $.extend(true, {}, shader);
             }
 
-            shader.id = shader.id || (tiledImage.__shaderConfig && tiledImage.__shaderConfig.id) || this.constructor.idGenerator;
+            shader.id = shader.id || (tiledImage.__shaderConfig && tiledImage.__shaderConfig.id) || this.constructor.generateId();
             tiledImage.__shaderConfig = shader;
 
             // if already configured, request re-configuration
@@ -368,7 +356,7 @@
                 }
                 if (!config.id) {
                     // generate a unique ID for the shader
-                    config.id = this.constructor.idGenerator;
+                    config.id = this.constructor.generateId();
                 }
             }
 
@@ -2845,7 +2833,7 @@
             }
 
             // todo better handling, build-in ID does not comply to syntax... :/
-            this._id = this.constructor.idGenerator;
+            this._id = this.constructor.generateId();
 
             // SETUP FlexRenderer
             const rendererOptions = $.extend(
@@ -3588,6 +3576,20 @@
 
         _setClip(){
             // no-op: called, handled during rendering from tiledImage data
+        }
+
+        /**
+         * A unique ID number getter.
+         *
+         * Every read returns a new unique ID number.
+         *
+         * @type {number}
+         * @readonly
+         * @deprecated
+         */
+        static get idGenerator() {
+            $.console.warn("OpenSeadragon.FlexDrawer.idGenerator is deprecated. Use OpenSeadragon.FlexDrawer.generateId() instead.");
+            return this.generateId();
         }
     }
 
