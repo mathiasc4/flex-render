@@ -183,14 +183,6 @@
             return this._idCounter++;
         }
 
-        getSupportedDataFormats() {
-            return this._supportedFormats;
-        }
-
-        getRequiredDataFormats() {
-            return this._supportedFormats;
-        }
-
         /**
          * Default FlexDrawer options.
          * @override
@@ -219,6 +211,22 @@
          */
         getType() {
             return "flex-renderer";
+        }
+
+        /**
+         * @override
+         * @returns {Array<string>} Array of data formats the data must be converted to.
+         */
+        getRequiredDataFormats() {
+            return this._supportedFormats;
+        }
+
+        /**
+         * @override
+         * @returns {Array<string>} Array of supported data formats.
+         */
+        getSupportedDataFormats() {
+            return this._supportedFormats;
         }
 
         /**
