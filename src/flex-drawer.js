@@ -183,14 +183,6 @@
             return this._idCounter++;
         }
 
-        /**
-         * Drawer type.
-         * @returns {String}
-         */
-        getType() {
-            return 'flex-renderer';
-        }
-
         getSupportedDataFormats() {
             return this._supportedFormats;
         }
@@ -218,6 +210,15 @@
                 backgroundColor: undefined,
                 presentationClearColor: undefined
             };
+        }
+
+        /**
+         * Returns the FlexDrawer type identifier.
+         * @override
+         * @returns {string}
+         */
+        getType() {
+            return "flex-renderer";
         }
 
         /**
