@@ -1,4 +1,5 @@
-(function( $ ){
+(function ($) {
+
     /**
      * @typedef {Object} TiledImageInfo
      * @property {Number} TiledImageInfo.id
@@ -3579,4 +3580,4 @@
 
     $.FlexDrawer = FlexDrawer;
 
-}( OpenSeadragon ));
+}(OpenSeadragon));
