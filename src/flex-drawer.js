@@ -449,6 +449,116 @@
         }
 
         /**
+         * Called when a Tiled Image is initialized and ready.
+         *
+         * @override
+         * @param {OpenSeadragon.TiledImage} tiledImage - The initialized and ready Tiled Image.
+         * @return {OpenSeadragon.Promise} A Promise which resolves when the renderer gets rebuilt.
+         */
+        tiledImageCreated(tiledImage) {
+            // Always attempt to clean up
+            if (tiledImage.__wglCompositeHandler) {
+                tiledImage.removeHandler('composite-operation-change', tiledImage.__wglCompositeHandler);
+            }
+
+            this._captureDeclaredDataPrecision(tiledImage);
+
+            if (tiledImage.__flexManagedShaderSourceSlotKey) {
+                return this._requestRebuild();
+            }
+
+            // If the renderer is configured externally, simply bypass.
+            if (this._configuredExternally) {
+                // The __shaderConfig reference is kept only when managed internally. It can keep custom shader config for a particular tiled image.
+                delete tiledImage.__shaderConfig;
+                return this._requestRebuild();
+            }
+
+            let config = tiledImage.__shaderConfig;
+            if (!config) {
+                config = tiledImage.__shaderConfig = {
+                    name: "Identity shader",
+                    type: "identity",
+                    visible: 1,
+                    fixed: false,
+                    params: {},
+                    cache: {},
+                };
+            }
+
+            if (!config.id) {
+                // potentially problematic, relies on the fact that navigator is always initialized second
+                // shared ID are required for controls, which have only 1 present HTML but potentially two listeners
+                if (this._isNavigatorDrawer) {
+                    const parent = this.viewer.viewer;
+                    for (let i = 0; i < parent.world.getItemCount(); i++) {
+                        const tiledImageParent = parent.world.getItemAt(i);
+                        if (tiledImageParent.source === tiledImage.source) {
+                            // Parent's __shaderConfig may be missing during a reset window
+                            // (tiledImageCreated deletes it when _configuredExternally is true).
+                            // Fall through to idGenerator in that case.
+                            if (tiledImageParent.__shaderConfig) {
+                                config.id = tiledImageParent.__shaderConfig.id;
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (!config.id) {
+                    // generate a unique ID for the shader
+                    config.id = this.constructor.generateId();
+                }
+            }
+
+            const shaderId = config.id;
+
+            // When this._configuredExternally == false, the index is always self index, deduced dynamically
+            const property = Object.getOwnPropertyDescriptor(config, 'tiledImages');
+            if (!property || property.configurable) {
+                delete config.tiledImages;
+
+                // todo make custom renderer pass tiledImages as array of tiled images -> will deduce easily
+                Object.defineProperty(config, "tiledImages", {
+                    get: () => [this.viewer.world.getIndexOfItem(tiledImage)]
+                });
+            } // else already set as a getter
+
+            if (!config.params.use_blend && tiledImage.compositeOperation) {
+                // eslint-disable-next-line camelcase
+                config.params.use_mode = 'blend';
+                // eslint-disable-next-line camelcase
+                config.params.use_blend = tiledImage.compositeOperation;
+            }
+
+            tiledImage.__wglCompositeHandler = e => {
+                const shader = this.renderer.getShaderLayer(shaderId);
+                const config = shader.getConfig();
+                const operation = tiledImage.compositeOperation;
+                if (operation) {
+                    // eslint-disable-next-line camelcase
+                    config.params.use_blend = operation;
+                    // eslint-disable-next-line camelcase
+                    config.params.use_mode = 'blend';
+                } else {
+                    // eslint-disable-next-line camelcase
+                    delete config.params.use_blend;
+                    // eslint-disable-next-line camelcase
+                    config.params.use_mode = 'show';
+                }
+                shader.resetMode(config.params, true);
+                this._requestRebuild(0);
+            };
+
+            tiledImage.addHandler('composite-operation-change', tiledImage.__wglCompositeHandler);
+
+            // copy config only applied when passed externally
+            this.renderer.createShaderLayer(shaderId, config, false);
+
+            return this._requestRebuild();
+        }
+
+        /**
          * Creates an HTML canvas element which this Drawer will be drawing into.
          *
          * @private
@@ -654,113 +764,6 @@
             });
 
             return shader;
-        }
-
-        /**
-         * Register TiledImage into the system.
-         * @param {OpenSeadragon.TiledImage} tiledImage
-         * @return {OpenSeadragon.Promise} promise resolved when the renderer gets rebuilt
-         */
-        tiledImageCreated(tiledImage) {
-            // Always attempt to clean up
-            if (tiledImage.__wglCompositeHandler) {
-                tiledImage.removeHandler('composite-operation-change', tiledImage.__wglCompositeHandler);
-            }
-
-            this._captureDeclaredDataPrecision(tiledImage);
-
-            if (tiledImage.__flexManagedShaderSourceSlotKey) {
-                return this._requestRebuild();
-            }
-
-            // If we configure externally the renderer, simply bypass
-            if (this._configuredExternally) {
-                // __shaderConfig reference is kept only when managed internally, can keep custom shader config for particular tiled image
-                delete tiledImage.__shaderConfig;
-                return this._requestRebuild();
-            }
-
-            let config = tiledImage.__shaderConfig;
-            if (!config) {
-                config = tiledImage.__shaderConfig = {
-                    name: "Identity shader",
-                    type: "identity",
-                    visible: 1,
-                    fixed: false,
-                    params: {},
-                    cache: {},
-                };
-            }
-
-            if (!config.id) {
-                // potentially problematic, relies on the fact that navigator is always initialized second
-                // shared ID are required for controls, which have only 1 present HTML but potentially two listeners
-                if (this._isNavigatorDrawer) {
-                    const parent = this.viewer.viewer;
-                    for (let i = 0; i < parent.world.getItemCount(); i++) {
-                        const tiledImageParent = parent.world.getItemAt(i);
-                        if (tiledImageParent.source === tiledImage.source) {
-                            // Parent's __shaderConfig may be missing during a reset window
-                            // (tiledImageCreated deletes it when _configuredExternally is true).
-                            // Fall through to idGenerator in that case.
-                            if (tiledImageParent.__shaderConfig) {
-                                config.id = tiledImageParent.__shaderConfig.id;
-                            }
-                            break;
-                        }
-                    }
-                }
-                if (!config.id) {
-                    // generate a unique ID for the shader
-                    config.id = this.constructor.generateId();
-                }
-            }
-
-            const shaderId = config.id;
-
-            // When this._configuredExternally == false, the index is always self index, deduced dynamically
-            const property = Object.getOwnPropertyDescriptor(config, 'tiledImages');
-            if (!property || property.configurable) {
-                delete config.tiledImages;
-
-                // todo make custom renderer pass tiledImages as array of tiled images -> will deduce easily
-                Object.defineProperty(config, "tiledImages", {
-                    get: () => [this.viewer.world.getIndexOfItem(tiledImage)]
-                });
-            } // else already set as a getter
-
-
-            if (!config.params.use_blend && tiledImage.compositeOperation) {
-                // eslint-disable-next-line camelcase
-                config.params.use_mode = 'blend';
-                // eslint-disable-next-line camelcase
-                config.params.use_blend = tiledImage.compositeOperation;
-            }
-
-            tiledImage.__wglCompositeHandler = e => {
-                const shader = this.renderer.getShaderLayer(shaderId);
-                const config = shader.getConfig();
-                const operation = tiledImage.compositeOperation;
-                if (operation) {
-                    // eslint-disable-next-line camelcase
-                    config.params.use_blend = operation;
-                    // eslint-disable-next-line camelcase
-                    config.params.use_mode = 'blend';
-                } else {
-                    // eslint-disable-next-line camelcase
-                    delete config.params.use_blend;
-                    // eslint-disable-next-line camelcase
-                    config.params.use_mode = 'show';
-                }
-                shader.resetMode(config.params, true);
-                this._requestRebuild(0);
-            };
-
-            tiledImage.addHandler('composite-operation-change', tiledImage.__wglCompositeHandler);
-
-            // copy config only applied when passed externally
-            this.renderer.createShaderLayer(shaderId, config, false);
-            return this._requestRebuild();
         }
 
         /**
