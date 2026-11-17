@@ -269,6 +269,117 @@
         }
 
         /**
+         * Draw using {@link OpenSeadragon.FlexRenderer}.
+         *
+         * This method is the {@link OpenSeadragon.DrawerBase} draw entry point. It remains
+         * responsible for OpenSeadragon-specific adaptation: resolving the current
+         * viewport, building the viewport matrix, collecting tile data, and collecting
+         * ShaderLayer render uniforms that depend on TiledImage state.
+         *
+         * The actual two-pass render orchestration is delegated to `OpenSeadragon.FlexRenderer.render`.
+         *
+         * @override
+         * @param {Array<OpenSeadragon.TiledImage>} tiledImages - TiledImage objects to draw.
+         * @param {object} [view=undefined] - Optional custom view state.
+         * @param {OpenSeadragon.Rect} view.bounds - Viewport bounds.
+         * @param {OpenSeadragon.Point} view.center - Viewport center.
+         * @param {number} view.rotation - Viewport rotation in radians.
+         * @param {number} view.zoom - Viewport zoom.
+         * @returns {void}
+         */
+        draw(tiledImages, view = undefined) {
+            if (!tiledImages || tiledImages.length === 0) {
+                this.renderer.clear();
+                return;
+            }
+
+            if (!this._drawReady && !this._refreshDrawReadyState()) {
+                return;
+            }
+
+            view = this._resolveRenderView(view);
+
+            // TODO consider sending data and computing on GPU.
+            // calculate view matrix for viewer
+            const flipMultiplier = this.viewport.flipped ? -1 : 1;
+            const posMatrix = $.Mat3.makeTranslation(-view.center.x, -view.center.y);
+            const scaleMatrix = $.Mat3.makeScaling(2 / view.bounds.width * flipMultiplier, -2 / view.bounds.height);
+            const rotMatrix = $.Mat3.makeRotation(-view.rotation);
+            const viewMatrix = scaleMatrix.multiply(rotMatrix).multiply(posMatrix);
+
+            this._ensurePackLayout();
+            this._ensureOffscreenCapacity();
+
+            const firstPass = this._collectFirstPassPayload(tiledImages, view, viewMatrix);
+            const secondPass = this._collectSecondPassPayload(view);
+
+            this.renderer.render({
+                firstPass: firstPass,
+                secondPass: secondPass
+            });
+        }
+
+        /**
+         * @returns {true}
+         */
+        canRotate() {
+            return true;
+        }
+
+        /**
+         * Destroy the FlexDrawer instance, releasing all resources.
+         *
+         * @override
+         * @returns {void}
+         */
+        destroy() {
+            if (this._destroyed) {
+                return;
+            }
+
+            if (this._interactionEnabled) {
+                this.setInteractionOptions({
+                    enabled: false
+                }, {
+                    notify: false,
+                    redraw: false,
+                    reason: "drawer-destroy"
+                });
+            } else {
+                this._detachInteractionListeners();
+                this._resetInteractionTracking();
+                this._releaseInteractionViewerInputCapture();
+            }
+
+            // WebGL resource cleanup is owned by FlexRenderer and the active backend.
+
+            // unbind our event listeners from the viewer
+            this.viewer.removeHandler("resize", this._resizeHandler);
+
+            if (!this.options.offScreen) {
+                this.container.removeChild(this.canvas);
+                if (this.viewer.drawer === this){
+                    this.viewer.drawer = null;
+                }
+            }
+
+            if (this._rebuildHandle) {
+                clearTimeout(this._rebuildHandle);
+                this._rebuildHandle = null;
+            }
+
+            if (this._deferredRedrawHandle) {
+                clearTimeout(this._deferredRedrawHandle);
+                this._deferredRedrawHandle = null;
+            }
+
+            this.renderer.destroy();
+            this.renderer = null;
+
+            this._destroyed = true;
+        }
+
+        /**
          * Creates an HTML canvas element which this Drawer will be drawing into.
          *
          * @private
@@ -1176,58 +1287,6 @@
                 canvas.height > 0 &&
                 !this._hasInvalidBuildState();
             return this._drawReady;
-        }
-
-
-        /**
-         * Clean up the FlexDrawer, removing all resources.
-         */
-        destroy() {
-            if (this._destroyed) {
-                return;
-            }
-
-            if (this._interactionEnabled) {
-                this.setInteractionOptions({
-                    enabled: false
-                }, {
-                    notify: false,
-                    redraw: false,
-                    reason: "drawer-destroy"
-                });
-            } else {
-                this._detachInteractionListeners();
-                this._resetInteractionTracking();
-                this._releaseInteractionViewerInputCapture();
-            }
-
-            // WebGL resource cleanup is owned by FlexRenderer and the active backend.
-
-            // unbind our event listeners from the viewer
-            this.viewer.removeHandler("resize", this._resizeHandler);
-
-            if (!this.options.offScreen) {
-                this.container.removeChild(this.canvas);
-                if (this.viewer.drawer === this){
-                    this.viewer.drawer = null;
-                }
-            }
-
-            if (this._rebuildHandle) {
-                clearTimeout(this._rebuildHandle);
-                this._rebuildHandle = null;
-            }
-
-            if (this._deferredRedrawHandle) {
-                clearTimeout(this._deferredRedrawHandle);
-                this._deferredRedrawHandle = null;
-            }
-
-            this.renderer.destroy();
-            this.renderer = null;
-
-            // set our destroyed flag to true
-            this._destroyed = true;
         }
 
         // todo documment
@@ -2533,61 +2592,6 @@
             }, options));
         }
 
-        // DRAWING METHODS
-        /**
-         * Draw using `FlexRenderer`.
-         *
-         * This method is the OpenSeadragon `DrawerBase` draw entry point. It remains
-         * responsible for OpenSeadragon-specific adaptation: resolving the current
-         * viewport, building the viewport matrix, collecting tile data, and collecting
-         * ShaderLayer render uniforms that depend on TiledImage state.
-         *
-         * The actual two-pass render orchestration is delegated to
-         * `OpenSeadragon.FlexRenderer#render`.
-         *
-         * @override
-         * @param {Array<OpenSeadragon.TiledImage>} tiledImages - TiledImage objects to draw.
-         * @param {object} [view=undefined] - Optional custom view state.
-         * @param {OpenSeadragon.Rect} view.bounds - Viewport bounds.
-         * @param {OpenSeadragon.Point} view.center - Viewport center.
-         * @param {number} view.rotation - Viewport rotation in radians.
-         * @param {number} view.zoom - Viewport zoom.
-         * @returns {void}
-         *
-         * @memberof OpenSeadragon.FlexDrawer#
-         */
-        draw(tiledImages, view = undefined) {
-            if (!tiledImages || tiledImages.length === 0) {
-                this.renderer.clear();
-                return;
-            }
-
-            if (!this._drawReady && !this._refreshDrawReadyState()) {
-                return;
-            }
-
-            view = this._resolveRenderView(view);
-
-            // TODO consider sending data and computing on GPU.
-            // calculate view matrix for viewer
-            const flipMultiplier = this.viewport.flipped ? -1 : 1;
-            const posMatrix = $.Mat3.makeTranslation(-view.center.x, -view.center.y);
-            const scaleMatrix = $.Mat3.makeScaling(2 / view.bounds.width * flipMultiplier, -2 / view.bounds.height);
-            const rotMatrix = $.Mat3.makeRotation(-view.rotation);
-            const viewMatrix = scaleMatrix.multiply(rotMatrix).multiply(posMatrix);
-
-            this._ensurePackLayout();
-            this._ensureOffscreenCapacity();
-
-            const firstPass = this._collectFirstPassPayload(tiledImages, view, viewMatrix);
-            const secondPass = this._collectSecondPassPayload(view);
-
-            this.renderer.render({
-                firstPass: firstPass,
-                secondPass: secondPass
-            });
-        } // end of function
-
         /**
          * Build first-pass render packages from OpenSeadragon TiledImage state.
          *
@@ -2957,13 +2961,6 @@
             // TODO: is this refreshing logic necessary?
             //  this.renderer.__flexPackInfo.version =
             //     (this.renderer.__flexPackInfo.version || 0) + 1;
-        }
-
-        /**
-         * @returns {Boolean} true
-         */
-        canRotate() {
-            return true;
         }
 
         /**
