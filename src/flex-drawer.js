@@ -51,20 +51,63 @@
      */
 
     /**
-     * A WebGL-based {@link OpenSeadragon} drawer implementation for an {@link OpenSeadragon.Viewer}.
+     * @typedef {Object} FlexDrawerDrawerOptions
+     * @memberof OpenSeadragon
+     * @property {boolean} [usePrivateCache=true]
+     * @property {boolean} [preloadCache=true]
+     * @property {boolean} [copyShaderConfig=false]
+     * @property {boolean} [handleNavigator=true]
+     * @property {*} [shaderSourceResolver=null] - TODO: What is the type of this?
+     * @property {HttpAdapter | null} [httpAdapter=null]
+     * @property {string | null} [sharedContextKey=null]
+     * @property {boolean} [interaction=false]
+     * @property {"auto" | "unorm8" | "float16"} [precision="unorm8"] - precision of the first-pass color target.
+     *   See FlexRendererOptions.precision. Default off: "auto" lets the *data* upgrade
+     *   the target to RGBA16F, which doubles the offscreen color array, so turning the
+     *   negotiation on is a deployment decision.
+     * @property {string} [backgroundColor] - hex bg color, by default transparent. This is the SOURCE color: it is baked
+     *   into the second-pass fragment shader as the seed of the layer composition, so
+     *   it decides what the stack starts from (and therefore the alpha it emits).
+     * @property {Array<number>} [presentationClearColor] - [r,g,b,a] in 0..1, default undefined -> the renderer's [1,1,1,1] opaque white.
+     *   This is the DESTINATION color: a `gl.clear` of the output surface before the
+     *   second pass blends onto it. Distinct from backgroundColor and not derivable
+     *   from it - the second pass composites premultiplied (ONE/ONE_MINUS_SRC_ALPHA),
+     *   so a pass that draws nothing reads as this, whatever the shader seed was.
+     *   Construction-time only; the renderer exposes a getter but no setter. Pass
+     *   [0,0,0,0] for output with a real alpha channel. See OFFSCREEN.md.
+     */
+
+    /**
+     * @typedef {Object} FlexDrawerDefaultDrawerOptions
+     * @memberof OpenSeadragon
+     * @property {true} usePrivateCache
+     * @property {true} preloadCache
+     * @property {false} copyShaderConfig
+     * @property {true} handleNavigator
+     * @property {null} shaderSourceResolver
+     * @property {null} httpAdapter
+     * @property {null} sharedContextKey
+     * @property {false} interaction
+     * @property {"unorm8"} precision
+     * @property {undefined} backgroundColor
+     * @property {undefined} presentationClearColor
+     */
+
+    /**
+     * A WebGL-based {@link OpenSeadragon} Drawer implementation for an {@link OpenSeadragon.Viewer}.
      *
      * @memberof OpenSeadragon
      */
     class FlexDrawer extends $.DrawerBase {
         /**
-         * @param {Object} options options for this Drawer
-         * @param {OpenSeadragon.Viewer} options.viewer the Viewer that owns this Drawer
-         * @param {OpenSeadragon.Viewport} options.viewport reference to Viewer viewport
-         * @param {HTMLElement} options.element parent element
-         * @param {[String]} options.debugGridColor see debugGridColor in {@link OpenSeadragon.Options} for details
-         * @param {Object} options.options optional
+         * @param {Object} options - Options for this Drawer's constructor.
+         * @param {OpenSeadragon.Viewer} options.viewer - The {@link OpenSeadragon.Viewer} that owns this Drawer.
+         * @param {OpenSeadragon.Viewport} options.viewport - Reference to Viewer viewport.
+         * @param {HTMLElement} options.element - Parent element.
+         * @param {string | Array<string>} [options.debugGridColor] - See debugGridColor in {@link OpenSeadragon.Options} for details.
+         * @param {FlexDrawerDrawerOptions} [options.options] - Options for this Drawer. Usually comes from `drawerOptions` of the owning {@link OpenSeadragon.Viewer}.
          */
-        constructor(options){
+        constructor(options) {
             super(options);
 
             this._destroyed = false;
@@ -156,6 +199,11 @@
             return this._supportedFormats;
         }
 
+        /**
+         * Default FlexDrawer options.
+         * @override
+         * @returns {FlexDrawerDefaultDrawerOptions}
+         */
         get defaultOptions() {
             return {
                 usePrivateCache: true,
@@ -166,22 +214,8 @@
                 httpAdapter: null,
                 sharedContextKey: null,
                 interaction: false,
-                // "auto" | "unorm8" | "float16" — precision of the first-pass color target.
-                // See FlexRendererOptions.precision. Default off: "auto" lets the *data* upgrade
-                // the target to RGBA16F, which doubles the offscreen color array, so turning the
-                // negotiation on is a deployment decision.
                 precision: "unorm8",
-                // hex bg color, by default transparent. This is the SOURCE colour: it is baked
-                // into the second-pass fragment shader as the seed of the layer composition, so
-                // it decides what the stack starts from (and therefore the alpha it emits).
                 backgroundColor: undefined,
-                // [r,g,b,a] in 0..1, default undefined -> the renderer's [1,1,1,1] opaque white.
-                // This is the DESTINATION colour: a gl.clear of the output surface before the
-                // second pass blends onto it. Distinct from backgroundColor and not derivable
-                // from it - the second pass composites premultiplied (ONE/ONE_MINUS_SRC_ALPHA),
-                // so a pass that draws nothing reads as this, whatever the shader seed was.
-                // Construction-time only; the renderer exposes a getter but no setter. Pass
-                // [0,0,0,0] for output with a real alpha channel. See OFFSCREEN.md.
                 presentationClearColor: undefined
             };
         }
