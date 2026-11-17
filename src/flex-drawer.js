@@ -185,6 +185,7 @@
 
         /**
          * Default FlexDrawer options.
+         *
          * @override
          * @returns {FlexDrawerDefaultDrawerOptions}
          */
@@ -206,6 +207,7 @@
 
         /**
          * Returns the FlexDrawer type identifier.
+         *
          * @override
          * @returns {string}
          */
