@@ -140,7 +140,7 @@
          * @readonly
          */
         static get idGenerator() {
-            return this._idGenerator++;
+            return this._idCounter++;
         }
 
         /**
@@ -3586,7 +3586,7 @@
      * @type {number}
      * @private
      */
-    FlexDrawer._idGenerator = 0;
+    FlexDrawer._idCounter = 0;
 
     $.FlexDrawer = FlexDrawer;
 
