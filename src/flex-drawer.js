@@ -55,7 +55,7 @@
      * @memberof OpenSeadragon
      * @property {number} idGenerator - A getter for unique ID numbers.
      */
-    class FlexDrawer extends OpenSeadragon.DrawerBase {
+    class FlexDrawer extends $.DrawerBase {
         /**
          * @param {Object} options options for this Drawer
          * @param {OpenSeadragon.Viewer} options.viewer the Viewer that owns this Drawer
