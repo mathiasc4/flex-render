@@ -559,6 +559,183 @@
         }
 
         /**
+         * Changes the Shader Layer configuration assigned to a Tiled Image.
+         *
+         * This method only has an effect in the default rendering mode. In this mode, each Tiled Image has its own
+         * Shader Layer configured. This method can be used to change the configuration of the Shader Layer
+         * a Tiled Image is rendered with. The default Shader Layer for every Tiled Image is the identity Shader Layer.
+         *
+         * The Shader Layer configurations set via this method are ignored when rendering custom Shader Layers, that is,
+         * when `configureCustomShaderLayers()` has been called.
+         *
+         * @param {OpenSeadragon.TiledImage} tiledImage - Tiled Image to change the Shader Layer configuration of.
+         * @param {object} shader - Raw Shader Layer configuration object.
+         * @returns {ShaderLayerConfig} The final assigned Shader Layer configuration object, a copy if options.copyShaderConfig is true, otherwise a modified argument.
+         */
+        configureTiledImageShaderLayer(tiledImage, shader) {
+            if (this.options.copyShaderConfig) {
+                shader = $.extend(true, {}, shader);
+            }
+
+            shader.id = shader.id || (tiledImage.__shaderConfig && tiledImage.__shaderConfig.id) || this.constructor.generateId();
+            tiledImage.__shaderConfig = shader;
+
+            // if already configured, request re-configuration
+            if (tiledImage.__wglCompositeHandler) {
+                this.tiledImageCreated(tiledImage);
+            }
+
+            if (this.options.handleNavigator && this.viewer.navigator) {
+                const nav = this.viewer.navigator;
+                let tiledImageNavigator = null;
+                for (let i = 0; i < nav.world.getItemCount(); i++) {
+                    if (nav.world.getItemAt(i).source === tiledImage.source) {
+                        tiledImageNavigator = nav.world.getItemAt(i);
+                        break;
+                    }
+                }
+
+                if (tiledImageNavigator) {
+                    this.viewer.navigator.drawer.configureTiledImageShaderLayer(tiledImageNavigator, shader);
+                } else {
+                    $.console.warn("Could not find corresponding tiled image for the navigator!");
+                }
+            }
+
+            this.renderer.notifyVisualizationChanged({
+                reason: "configure-tiled-image",
+                shaderId: shader.id
+            });
+
+            return shader;
+        }
+
+        /**
+         * Switch between the default rendering mode and rendering custom Shader Layers based on the provided configuration.
+         *
+         * If the provided `shaders` object is empty, switches to the default rendering mode (rendering all Tiled Images, each with their own Shader Layer).
+         * Otherwise, switches to rendering custom Shader Layers.
+         *
+         * When rendering custom Shader Layers, the underlying renderer renders the data provided by the registered Tiled Images
+         * using the custom Shader Layers, as specified in the provided configuration. This enables the specification
+         * of the Drawer's output separately from the Tiled Images. Tiled Images can therefore be treated as simple
+         * data sources while the rendering output is fully controlled by the custom Shader Layer configuration.
+         *
+         * @param {Object<string, ShaderLayerConfig>} shaders - Shader Layer configuration objects keyed by Shader Layer IDs.
+         * @param {Array<string>} [shaderOrder=undefined] - Array of Shader Layer IDs specifying the order to render them in from bottom to top.
+         * @param {object} [options={}]
+         * @param {boolean} [options.immediate=false] - Whether the rebuild should be run synchronously (program registration + dimensions update)
+         *      instead of deferring via setTimeout. Required when the caller intends to draw immediately after configuring.
+         * @returns {OpenSeadragon.Promise} A Promise which resolves when the renderer gets rebuilt.
+         */
+        configureCustomShaderLayers(shaders, shaderOrder = undefined, options = {}) {
+            // todo reset also when reordering tiled images!
+            // or we could change order only
+
+            if (this.options.handleNavigator && this.viewer.navigator) {
+                this.viewer.navigator.drawer.configureCustomShaderLayers(shaders, shaderOrder, options);
+            }
+
+            const usingCustomShaderLayers = !!shaders;
+            if (!usingCustomShaderLayers) {
+                if (this._configuredExternally) {
+                    this._configuredExternally = false;
+                    // If we changed render style, recompile everything
+                    this.renderer.deleteShaders();
+                    return $.Promise.all(this.viewer.world._items.map(item => this.tiledImageCreated(item).id));
+                }
+
+                return $.Promise.resolve();
+            }
+
+            this._configuredExternally = true;
+
+            this.renderer.deleteShaders();
+
+            const requestedOrder = shaderOrder || Object.keys(shaders);
+            const createdOrder = [];
+
+            for (const shaderId of requestedOrder) {
+                const shader = this.renderer.createShaderLayer(shaderId, shaders[shaderId], true);
+                if (shader) {
+                    createdOrder.push(shaderId);
+                }
+            }
+
+            this.renderer.setShaderLayerOrder(createdOrder);
+
+            this.renderer.notifyVisualizationChanged({
+                reason: "external-config",
+                external: true
+            });
+
+            return this._requestRebuild(0, false, false, !!(options && options.immediate));
+        }
+
+        /**
+         * Retrieve a Shader Layer's configuration object by the Shader Layer's ID.
+         *
+         * Shader IDs are known only if `configureCustomShaderLayers()` has been called.
+         * Therefore, this method always returns `undefined` in the default rendering mode.
+         *
+         * @param id - The Shader Layer's ID.
+         * @returns {ShaderLayerConfig | undefined} The Shader Layer configuration object or undefined if the Shader Layer is not found.
+         */
+        getCustomShaderLayerConfig(id) {
+            const shaderLayer = this.renderer.getAllShaders()[id];
+            return shaderLayer ? shaderLayer.getConfig() : undefined;
+        }
+
+        /**
+         * Rebuild Shader Layers to reflect updated configurations.
+         *
+         * @returns {OpenSeadragon.Promise}
+         */
+        rebuild() {
+            if (this.options.handleNavigator) {
+                // Callers like UTILITIES.changeModeOfLayer, setFilterOfLayer, the
+                // shaderSideMenu visibility toggle, and shader-order reorders mutate
+                // only the main shader's config/params and then call rebuild().
+                // Mirror that state into the navigator's shader instances first so
+                // its rebuild doesn't re-emit the previous (stale) configuration.
+                this._syncNavigatorShaderState();
+                this.viewer.navigator.drawer.rebuild();
+            }
+
+            return this._requestRebuild();
+        }
+
+        /**
+         * Deprecated method, use `configureTiledImageShaderLayer()` instead.
+         *
+         * @deprecated
+         */
+        configureTiledImage(tiledImage, shader) {
+            $.console.warn("OpenSeadragon.FlexDrawer.configureTiledImage() is deprecated. Use OpenSeadragon.FlexDrawer.configureTiledImageShaderLayer() instead.");
+            this.configureTiledImageShaderLayer(tiledImage, shader);
+        }
+
+        /**
+         * Deprecated method, use `configureCustomShaderLayers()` instead.
+         *
+         * @deprecated
+         */
+        overrideConfigureAll(shaders, shaderOrder = undefined, options = {}) {
+            $.console.warn("OpenSeadragon.FlexDrawer.overrideConfigureAll() is deprecated. Use OpenSeadragon.FlexDrawer.configureCustomShaderLayers() instead.");
+            this.configureCustomShaderLayers(shaders, shaderOrder, options);
+        }
+
+        /**
+         * Deprecated method, use `getCustomShaderLayerConfig()` instead.
+         *
+         * @deprecated
+         */
+        getOverriddenShaderConfig(key) {
+            $.console.warn("OpenSeadragon.FlexDrawer.getOverriddenShaderConfig() is deprecated. Use OpenSeadragon.FlexDrawer.getCustomShaderLayerConfig() instead.");
+            this.getCustomShaderLayerConfig(key);
+        }
+
+        /**
          * Creates an HTML canvas element which this Drawer will be drawing into.
          *
          * @private
@@ -650,137 +827,6 @@
             }
 
             return canvas;
-        }
-
-        /**
-         * Override the default configuration: the renderer will use given shaders,
-         * supplied with data from collection of TiledImages, to render.
-         * TiledImages are treated only as data sources, the rendering outcome is fully in controls of the shader specs.
-         * @param {Object.<string, ShaderLayerConfig>} shaders map of id -> shader config value
-         * @param {Array<string>} [shaderOrder=undefined] custom order of shader ids to render.
-         * @param {Object} [options]
-         * @param {Boolean} [options.immediate=false] if true, run the rebuild synchronously
-         *      (program registration + dimensions update) instead of deferring via setTimeout.
-         *      Required when the caller intends to draw immediately after configuring.
-         * @return {OpenSeadragon.Promise} promise resolved when the renderer gets rebuilt
-         */
-        overrideConfigureAll(shaders, shaderOrder = undefined, options = {}) {
-            // todo reset also when reordering tiled images!
-            // or we could change order only
-
-            if (this.options.handleNavigator && this.viewer.navigator) {
-                this.viewer.navigator.drawer.overrideConfigureAll(shaders, shaderOrder, options);
-            }
-
-            const willBeConfigured = !!shaders;
-            if (!willBeConfigured) {
-                if (this._configuredExternally) {
-                    this._configuredExternally = false;
-                    // If we changed render style, recompile everything
-                    this.renderer.deleteShaders();
-                    return $.Promise.all(this.viewer.world._items.map(item => this.tiledImageCreated(item).id));
-                }
-                return $.Promise.resolve();
-            }
-
-            // If custom rendering used, use arbitrary external configuration
-            this._configuredExternally = true;
-            this.renderer.deleteShaders();
-
-            const requestedOrder = shaderOrder || Object.keys(shaders);
-            const createdOrder = [];
-
-            for (const shaderId of requestedOrder) {
-                const sanitized = $.FlexRenderer.sanitizeKey(shaderId);
-                if (this.renderer._shaders[sanitized]) {
-                    this.renderer.removeShader(sanitized);
-                }
-                const shader = this.renderer.createShaderLayer(shaderId, shaders[shaderId], true);
-                if (shader) {
-                    createdOrder.push(shaderId);
-                }
-            }
-            this.renderer.setShaderLayerOrder(createdOrder);
-
-            this.renderer.notifyVisualizationChanged({
-                reason: "external-config",
-                external: true
-            });
-
-            return this._requestRebuild(0, false, false, !!(options && options.immediate));
-        }
-
-        /**
-         * Retrieve shader config by its key. Shader IDs are known only
-         * when overrideConfigureAll() called
-         * @param key
-         * @return {ShaderLayerConfig|*|undefined}
-         */
-        getOverriddenShaderConfig(key) {
-            const shaderLayer = this.renderer.getAllShaders()[key];
-            return shaderLayer ? shaderLayer.getConfig() : undefined;
-        }
-
-        /**
-         * If shaders are managed internally, tiled image can be configured a single custom
-         * shader if desired. This shader is ignored if overrideConfigureAll({...}) used.
-         * @param {OpenSeadragon.TiledImage} tiledImage
-         * @param {ShaderLayerConfig} shader
-         * @return {ShaderLayerConfig} shader config used, a copy if options.copyShaderConfig is true, otherwise a modified argument
-         */
-        configureTiledImage(tiledImage, shader) {
-            if (this.options.copyShaderConfig) {
-                shader = $.extend(true, {}, shader);
-            }
-
-            shader.id = shader.id || (tiledImage.__shaderConfig && tiledImage.__shaderConfig.id) || this.constructor.generateId();
-            tiledImage.__shaderConfig = shader;
-
-            // if already configured, request re-configuration
-            if (tiledImage.__wglCompositeHandler) {
-                this.tiledImageCreated(tiledImage);
-            }
-
-            if (this.options.handleNavigator && this.viewer.navigator) {
-                const nav = this.viewer.navigator;
-                let tiledImageNavigator = null;
-                for (let i = 0; i < nav.world.getItemCount(); i++) {
-                    if (nav.world.getItemAt(i).source === tiledImage.source) {
-                        tiledImageNavigator = nav.world.getItemAt(i);
-                        break;
-                    }
-                }
-
-                if (tiledImageNavigator) {
-                    this.viewer.navigator.drawer.configureTiledImage(tiledImageNavigator, shader);
-                } else {
-                    $.console.warn("Could not find corresponding tiled image for the navigator!");
-                }
-            }
-
-            this.renderer.notifyVisualizationChanged({
-                reason: "configure-tiled-image",
-                shaderId: shader.id
-            });
-
-            return shader;
-        }
-
-        /**
-         * Rebuild current shaders to reflect updated configurations.
-         * @return {Promise}
-         */
-        rebuild() {
-            if (this.options.handleNavigator) {
-                // Callers like UTILITIES.changeModeOfLayer, setFilterOfLayer, the
-                // shaderSideMenu visibility toggle, and shader-order reorders mutate
-                // only the main shader's config/params and then call rebuild().
-                // Mirror that state into the navigator's shader instances first so
-                // its rebuild doesn't re-emit the previous (stale) configuration.
-                this._syncNavigatorShaderState();
-                this.viewer.navigator.drawer.rebuild();
-            }
-            return this._requestRebuild();
         }
 
         _applyShaderConfigMutationRequest(request = {}, syncNavigator = true) {
@@ -1429,6 +1475,14 @@
             return this._requestBuildStamp > this._buildStamp;
         }
 
+        /**
+         * @private
+         * @param timeout
+         * @param force
+         * @param bypassSuspend
+         * @param immediate
+         * @returns {OpenSeadragon.Promise}
+         */
         _requestRebuild(timeout = 30, force = false, bypassSuspend = false, immediate = false) {
             this._requestBuildStamp = Date.now();
             this._drawReady = false;
@@ -3656,12 +3710,8 @@
         }
 
         /**
-         * A unique ID number getter.
+         * Deprecated static getter, use `generateId()` instead.
          *
-         * Every read returns a new unique ID number.
-         *
-         * @type {number}
-         * @readonly
          * @deprecated
          */
         static get idGenerator() {
