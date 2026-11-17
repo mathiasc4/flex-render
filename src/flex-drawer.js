@@ -398,6 +398,57 @@
         }
 
         /**
+         * @override
+         * @param {OpenSeadragon.CacheRecord} cache
+         * @param {OpenSeadragon.Tile} tile
+         * @returns {*}
+         */
+        internalCacheCreate(cache, tile) {
+            const tiledImage = tile.tiledImage;
+            const normalized = this._normalizeCacheData(cache);
+
+            return this.createTileInfoFromSource({
+                data: normalized.data,
+                type: normalized.type,
+                tile,
+                tiledImage
+            }).catch(error => {
+                $.console.error(`Failed to prepare tile data.`, error, normalized.data);
+
+                return this._createDiagnosticTileInfo(
+                    error && error.reason ? error.reason : "invalid-data"
+                );
+            });
+        }
+
+        /**
+         * @override
+         * @param {*} data - Object returned by `internalCacheCreate(...)`.
+         * @returns {void}
+         */
+        internalCacheFree(data) {
+            if (!data) {
+                return;
+            }
+
+            if (data.resource) {
+                this.renderer.releasePreparedTileResource(data.resource);
+                data.resource = null;
+            } else {
+                if (data.texture) {
+                    this.renderer.releasePreparedTileResource(data.texture);
+                }
+
+                if (data.vectors) {
+                    this.renderer.releasePreparedTileResource(data.vectors);
+                }
+            }
+
+            data.texture = null;
+            data.vectors = null;
+        }
+
+        /**
          * Creates an HTML canvas element which this Drawer will be drawing into.
          *
          * @private
@@ -3029,24 +3080,6 @@
             return !!this._imageSmoothingEnabled;
         }
 
-        internalCacheCreate(cache, tile) {
-            const tiledImage = tile.tiledImage;
-            const normalized = this._normalizeCacheData(cache);
-
-            return this.createTileInfoFromSource({
-                data: normalized.data,
-                type: normalized.type,
-                tile,
-                tiledImage
-            }).catch(error => {
-                $.console.error(`Failed to prepare tile data.`, error, normalized.data);
-
-                return this._createDiagnosticTileInfo(
-                    error && error.reason ? error.reason : "invalid-data"
-                );
-            });
-        }
-
         /**
          * Create an internal tile-info sentinel for tile data that was received but
          * could not be converted into renderer-ready raster or vector data.
@@ -3441,28 +3474,6 @@
             }
 
             return Math.max(total, 1);
-        }
-
-        internalCacheFree(data) {
-            if (!data) {
-                return;
-            }
-
-            if (data.resource) {
-                this.renderer.releasePreparedTileResource(data.resource);
-                data.resource = null;
-            } else {
-                if (data.texture) {
-                    this.renderer.releasePreparedTileResource(data.texture);
-                }
-
-                if (data.vectors) {
-                    this.renderer.releasePreparedTileResource(data.vectors);
-                }
-            }
-
-            data.texture = null;
-            data.vectors = null;
         }
 
         // inside OpenSeadragon.FlexDrawer
