@@ -50,10 +50,10 @@
      */
 
     /**
-     * @property {Number} idGenerator unique ID getter
+     * A WebGL-based {@link OpenSeadragon} drawer implementation for an {@link OpenSeadragon.Viewer}.
      *
-     * @class OpenSeadragon.FlexDrawer
-     * @classdesc implementation of WebGL renderer for an {@link OpenSeadragon.Viewer}
+     * @memberof OpenSeadragon
+     * @property {number} idGenerator - A getter for unique ID numbers.
      */
     class FlexDrawer extends OpenSeadragon.DrawerBase {
         /**
