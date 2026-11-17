@@ -380,6 +380,24 @@
         }
 
         /**
+         * Sets whether image smoothing is enabled or disabled.
+         *
+         * If image smoothing is enabled, `gl.LINEAR` is used as the `TEXTURE_MIN_FILTER` and `TEXTURE_MAX_FILTER`.
+         * Otherwise, `gl.NEAREST` is used.
+         *
+         * @override
+         * @param {boolean} enabled
+         * @returns {void}
+         */
+        setImageSmoothingEnabled(enabled){
+            if (this._imageSmoothingEnabled !== enabled) {
+                this._imageSmoothingEnabled = enabled;
+                this.setInternalCacheNeedsRefresh();
+                this.viewer.requestInvalidate(false);
+            }
+        }
+
+        /**
          * Creates an HTML canvas element which this Drawer will be drawing into.
          *
          * @private
@@ -2961,18 +2979,6 @@
             // TODO: is this refreshing logic necessary?
             //  this.renderer.__flexPackInfo.version =
             //     (this.renderer.__flexPackInfo.version || 0) + 1;
-        }
-
-        /**
-         * Sets whether image smoothing is enabled or disabled.
-         * @param {Boolean} enabled if true, uses gl.LINEAR as the TEXTURE_MIN_FILTER and TEXTURE_MAX_FILTER, otherwise gl.NEAREST
-         */
-        setImageSmoothingEnabled(enabled){
-            if( this._imageSmoothingEnabled !== enabled ){
-                this._imageSmoothingEnabled = enabled;
-                this.setInternalCacheNeedsRefresh();
-                this.viewer.requestInvalidate(false);
-            }
         }
 
         /**
