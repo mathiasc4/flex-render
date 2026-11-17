@@ -132,6 +132,15 @@
         }
 
         /**
+         * Generates a unique ID number.
+         *
+         * @returns {number}
+         */
+        static generateId() {
+            return this._idCounter++;
+        }
+
+        /**
          * A unique ID number getter.
          *
          * Every read returns a new unique ID number.
