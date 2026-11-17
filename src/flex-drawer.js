@@ -54,7 +54,6 @@
      * A WebGL-based {@link OpenSeadragon} drawer implementation for an {@link OpenSeadragon.Viewer}.
      *
      * @memberof OpenSeadragon
-     * @property {number} idGenerator - A getter for unique ID numbers.
      */
     class FlexDrawer extends $.DrawerBase {
         /**
@@ -130,7 +129,19 @@
                     this._requestRebuild();
                 }
             });
-        } // end of constructor
+        }
+
+        /**
+         * A unique ID number getter.
+         *
+         * Every read returns a new unique ID number.
+         *
+         * @type {number}
+         * @readonly
+         */
+        static get idGenerator() {
+            return this._idGenerator++;
+        }
 
         /**
          * Drawer type.
@@ -3571,12 +3582,11 @@
         }
     }
 
+    /**
+     * @type {number}
+     * @private
+     */
     FlexDrawer._idGenerator = 0;
-    Object.defineProperty(FlexDrawer, 'idGenerator', {
-        get: function() {
-            return this._idGenerator++;
-        }
-    });
 
     $.FlexDrawer = FlexDrawer;
 
