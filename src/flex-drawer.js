@@ -1,14 +1,6 @@
 (function ($) {
 
     /**
-     * @typedef {Object} TiledImageInfo
-     * @property {Number} TiledImageInfo.id
-     * @property {Number[]} TiledImageInfo.shaderOrder
-     * @property {Object} TiledImageInfo.shaders
-     * @property {Object} TiledImageInfo.drawers
-     */
-
-    /**
      * One vector mesh.
      *
      * @typedef {object} VectorMesh
