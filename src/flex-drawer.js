@@ -408,16 +408,16 @@
          * @returns {FlexTileData} The Tile Data which will be used for drawing.
          */
         internalCacheCreate(cache, tile) {
+            const cacheData = this._normalizeCacheData(cache);
             const tiledImage = tile.tiledImage;
-            const normalized = this._normalizeCacheData(cache);
 
             return this.createTileInfoFromSource({
-                data: normalized.data,
-                type: normalized.type,
+                data: cacheData.data,
+                type: cacheData.type,
                 tile,
                 tiledImage
             }).catch(error => {
-                $.console.error(`Failed to prepare tile data.`, error, normalized.data);
+                $.console.error(`Failed to prepare tile data.`, error, cacheData.data);
 
                 return this._createDiagnosticTileInfo(
                     error && error.reason ? error.reason : "invalid-data"
