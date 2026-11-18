@@ -51,9 +51,9 @@
      * options.
      *
      * @typedef {Object} FlexDrawerInteractionOptions
-     * @property {boolean} [enabled=false] - Whether FlexDrawer observes pointer/mouse events and forwards interaction state.
-     * @property {boolean} [preventContextMenu=false] - Prevent the browser context menu on interaction right-click/contextmenu events.
-     * @property {boolean} [notifyOnMove=false] - Emit `interaction-change` notifications for high-frequency pointermove updates.
+     * @property {boolean} [enabled=false] - Whether a FlexDrawer observes pointer/mouse events and forwards interaction state.
+     * @property {boolean} [preventContextMenu=false] - Whether a FlexDrawer prevents the browser context menu on interaction right-click/contextmenu events.
+     * @property {boolean} [notifyOnMove=false] - Whether a FlexDrawer emits `interaction-change` notifications for high-frequency pointermove updates.
      * @property {"all"|"drag"|"none"} [viewerInputCaptureMode="none"] - Viewer input suppression mode. `"none"` leaves OpenSeadragon viewer input unchanged. `"all"` disables OpenSeadragon mouse navigation. `"drag"` disables drag/click/flick gestures but leaves wheel zoom enabled.
      * @property {HTMLElement|string|function} [eventTarget] - Element (or CSS selector, or `drawer => element` factory) to bind pointer listeners to. Defaults to the viewer container. Use it when the host's overlay stack lives outside that subtree.
      */
@@ -119,7 +119,7 @@
             super(options);
 
             this._destroyed = false;
-            this._imageSmoothingEnabled = false; // will be updated by setImageSmoothingEnabled
+            this._imageSmoothingEnabled = false;
             this._configuredExternally = false;
             this._managedShaderSourceSlots = new Map();
             this._managedShaderSourceNextIndex = null;
@@ -151,35 +151,13 @@
             // _interactionWarnedTypes(), which may run before this line (see there).
             this._interactionForwardingWarnedTypes = this._interactionForwardingWarnedTypes || null;
 
-            // reject listening for the tile-drawing and tile-drawn events, which this drawer does not fire
-            this.viewer.rejectEventHandler("tile-drawn", "The WebGLDrawer does not raise the tile-drawn event");
-            this.viewer.rejectEventHandler("tile-drawing", "The WebGLDrawer does not raise the tile-drawing event");
-            this.viewer.world.addHandler("remove-item", (e) => {
-                const tiledImage = e.item;
-                if (tiledImage && tiledImage.__flexManagedShaderSourceSlotKey) {
-                    const slot = this._managedShaderSourceSlots.get(tiledImage.__flexManagedShaderSourceSlotKey);
-                    if (slot && slot.item === tiledImage) {
-                        slot.item = null;
-                    }
-                }
-                // if managed internally on the instance (regardless of renderer state), handle removal
-                if (tiledImage.__shaderConfig) {
-                    this.renderer.removeShader(tiledImage.__shaderConfig.id);
-                    delete tiledImage.__shaderConfig;
-                    if (tiledImage.__wglCompositeHandler) {
-                        tiledImage.removeHandler('composite-operation-change', tiledImage.__wglCompositeHandler);
-                    }
-                }
-                // The removed image may have been the only float-precision source in the world.
-                // Runs after OSD has already spliced it out of world._items.
-                this._refreshDataPrecision();
+            this._onRemoveItem = this._onRemoveItem.bind(this);
 
-                // if now managed externally, just request rebuild, also updates order
-                if (!this._configuredExternally) {
-                    // Update keys
-                    this._requestRebuild();
-                }
-            });
+            // reject listening for the tile-drawing and tile-drawn events, which this drawer does not fire
+            this.viewer.rejectEventHandler("tile-drawn", "FlexDrawer does not raise the tile-drawn event.");
+            this.viewer.rejectEventHandler("tile-drawing", "FlexDrawer does not raise the tile-drawing event.");
+
+            this.viewer.world.addHandler("remove-item", this._onRemoveItem);
         }
 
         // PUBLIC STATIC GETTERS/SETTERS
@@ -1294,6 +1272,43 @@
         }
 
         // PRIVATE INSTANCE METHODS
+
+        /**
+         * @private
+         * @param {Object} event
+         * @param {OpenSeadragon.TiledImage} event.item - The removed Tiled Image.
+         * @returns {void}
+         * @listens OpenSeadragon.World.event:remove-item
+         */
+        _onRemoveItem(event) {
+            const tiledImage = event.item;
+
+            if (tiledImage.__flexManagedShaderSourceSlotKey) {
+                const slot = this._managedShaderSourceSlots.get(tiledImage.__flexManagedShaderSourceSlotKey);
+                if (slot && slot.item === tiledImage) {
+                    slot.item = null;
+                }
+            }
+
+            // if managed internally on the instance (regardless of renderer state), handle removal
+            if (tiledImage.__shaderConfig) {
+                this.renderer.removeShader(tiledImage.__shaderConfig.id);
+                delete tiledImage.__shaderConfig;
+                if (tiledImage.__wglCompositeHandler) {
+                    tiledImage.removeHandler('composite-operation-change', tiledImage.__wglCompositeHandler);
+                }
+            }
+
+            // The removed image may have been the only float-precision source in the world.
+            // Runs after OSD has already spliced it out of world._items.
+            this._refreshDataPrecision();
+
+            // if now managed externally, just request rebuild, also updates order
+            if (!this._configuredExternally) {
+                // Update keys
+                this._requestRebuild();
+            }
+        }
 
         /**
          * Creates an HTML canvas element which this Drawer will be drawing into.
