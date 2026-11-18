@@ -1,6 +1,5 @@
 (function($) {
     /**
-     * @interface OpenSeadragon.FlexRenderer.WebGLImplementation
      * Backend rendering contract used by `FlexRenderer`.
      *
      * Despite the historical name, this interface documents responsibilities that any GPU backend
@@ -8,6 +7,9 @@
      * resources and shader programs. The outer renderer owns normalized inspector state, shader
      * ordering, and the decision of whether inspector behavior stays inline in the second pass or
      * is delegated to a backend-specific compositor path.
+     *
+     * @abstract
+     * @memberof OpenSeadragon.FlexRenderer
      */
     $.FlexRenderer.WebGLImplementation = class {
         /**
