@@ -1129,7 +1129,7 @@
                 }
 
                 if (configuration) {
-                    await drawer.overrideConfigureAll(configuration, undefined, { immediate: true });
+                    await drawer.configureCustomShaderLayers(configuration, undefined, { immediate: true });
                 }
 
                 // todo: tiledImages.length is not reliable! we can have TI that produces more layers in the color part!
