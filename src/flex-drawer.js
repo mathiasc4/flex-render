@@ -414,10 +414,10 @@
         internalCacheCreate(cache, tile) {
             const cacheData = this._normalizeCacheData(cache);
 
-            return this._prepareTileData({
+            return this._prepareTileData(
                 cacheData,
                 tile,
-            }).catch(error => {
+            ).catch(error => {
                 $.console.error(`Failed to prepare tile data.`, error, cacheData.data);
 
                 return this._createDiagnosticTileInfo(
@@ -1169,12 +1169,13 @@
          */
         async createTileInfoFromSource({ data, type, tile, tiledImage }) {
             $.console.warn("OpenSeadragon.FlexDrawer.createTileInfoFromSource() is a deprecated public method. Avoid its usage.");
-            return this._prepareTileData({
-                data: data,
-                type: type,
-                tile: tile,
-                tiledImage: tiledImage,
-            });
+            return this._prepareTileData(
+                {
+                    data: data,
+                    type: type,
+                },
+                tile,
+            );
         }
 
         /**
