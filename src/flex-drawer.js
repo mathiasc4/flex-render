@@ -1166,7 +1166,7 @@
         /**
          * TODO: Add docstring.
          *
-         * @returns {FlexTileData}
+         * @returns {FlexTileData | null}
          */
         async createTileInfoFromSource({ data, type, tile, tiledImage }) {
             if (type === "undefined") {
