@@ -1,6 +1,6 @@
 (function($) {
 
-class WebGL2 extends $.FlexRenderer.WebGLImplementation {
+class WebGL2Implementation extends $.FlexRenderer.WebGLImplementation {
     /**
      * Create a WebGL 2.0 rendering implementation.
      * @param {OpenSeadragon.FlexRenderer} renderer
@@ -1741,7 +1741,7 @@ return blendAlpha(fg, bg, clamp(setLum(bg.rgb, blendLum(fg.rgb)), 0.0, 1.0));`,
     }
 }
 
-$.FlexRenderer.WebGL20 = WebGL2;
+$.FlexRenderer.WebGL20 = WebGL2Implementation;
 
 
 $.FlexRenderer.WebGL20.SecondPassProgram = class extends $.FlexRenderer.WGLProgram {
