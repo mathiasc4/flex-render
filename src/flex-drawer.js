@@ -403,9 +403,9 @@
 
         /**
          * @override
-         * @param {OpenSeadragon.CacheRecord} cache
-         * @param {OpenSeadragon.Tile} tile
-         * @returns {*}
+         * @param {OpenSeadragon.CacheRecord} cache - Cache object that stores the resulting Tile Data.
+         * @param {OpenSeadragon.Tile} tile - Tile to be represented with Tile Data.
+         * @returns {FlexTileData} The Tile Data which will be used for drawing.
          */
         internalCacheCreate(cache, tile) {
             const tiledImage = tile.tiledImage;
