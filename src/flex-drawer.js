@@ -427,7 +427,7 @@
 
         /**
          * @override
-         * @param {*} data - Object returned by `internalCacheCreate(...)`.
+         * @param {*} data - Should be an object returned by `internalCacheCreate()`.
          * @returns {void}
          */
         internalCacheFree(data) {
