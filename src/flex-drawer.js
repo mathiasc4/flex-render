@@ -782,6 +782,15 @@
         }
 
         /**
+         * Checks whether viewer animation is currently suspended.
+         *
+         * @return {boolean}
+         */
+        isRenderingSuspended() {
+            return this._suspendRenderingDepth > 0;
+        }
+
+        /**
          * Deprecated method, use `configureTiledImageShaderLayer()` instead.
          *
          * @deprecated
@@ -1907,13 +1916,9 @@
             });
         }
 
-        _isRenderingSuspended() {
-            return this._suspendRenderingDepth > 0;
-        }
-
         _refreshDrawReadyState() {
             const canvas = this.canvas;
-            this._drawReady = !this._isRenderingSuspended() &&
+            this._drawReady = !this.isRenderingSuspended() &&
                 !!canvas &&
                 canvas.width > 0 &&
                 canvas.height > 0 &&
@@ -1939,7 +1944,7 @@
             this._requestBuildStamp = Date.now();
             this._drawReady = false;
 
-            if (!bypassSuspend && this._isRenderingSuspended()) {
+            if (!bypassSuspend && this.isRenderingSuspended()) {
                 const pending = this._pendingRebuildRequest || { timeout, force };
                 pending.timeout = Math.min(pending.timeout, timeout);
                 pending.force = pending.force || force;
@@ -1956,7 +1961,7 @@
             }
 
             const runRebuild = () => {
-                if (this._isRenderingSuspended()) {
+                if (this.isRenderingSuspended()) {
                     this._pendingRebuildRequest = { timeout: 0, force: true };
                     this._rebuildHandle = null;
                     this._drawReady = false;
@@ -2029,7 +2034,7 @@
                         if (this._destroyed) {
                             return;
                         }
-                        if (!this._isRenderingSuspended()) {
+                        if (!this.isRenderingSuspended()) {
                             try {
                                 this.viewer.forceRedraw();
                             } catch (_) {
