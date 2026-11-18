@@ -3013,53 +3013,57 @@
                     for (let tileIndex = 0; tileIndex < tilesToDraw.length; ++tileIndex) {
                         const tile = tilesToDraw[tileIndex].tile;
 
-                        const tileInfo = this.getDataToDraw(tile);
-                        if (!tileInfo) {
+                        /**
+                         * @type {FlexTileData | null}
+                         */
+                        const tileData = this.getDataToDraw(tile);
+
+                        if (!tileData) {
                             continue;
                         }
 
-                        if (this._isDiagnosticTileInfo(tileInfo)) {
+                        if (this._isDiagnosticTileInfo(tileData)) {
                             diagnosticPayload.push(this._makeTileDiagnosticRegion(
                                 tile,
                                 tiledImage,
                                 overallMatrix,
-                                tileInfo.reason || "invalid-data"
+                                tileData.reason || "invalid-data"
                             ));
                             continue;
                         }
 
-                        const transformMatrix = this._updateTileMatrix(tileInfo, tile, tiledImage, overallMatrix);
+                        const transformMatrix = this._updateTileMatrix(tileData, tile, tiledImage, overallMatrix);
 
-                        if (tileInfo.texture) {
+                        if (tileData.texture) {
                             payload.push({
                                 transformMatrix,
                                 dataIndex: (typeof tiledImage.__flexBaseLayer === "number") ? tiledImage.__flexBaseLayer : tiledImageIndex, // color layer index
                                 stencilIndex: tiledImageIndex,
-                                texture: tileInfo.texture,
-                                position: tileInfo.position,
-                                normalized: tileInfo.normalized !== false,
+                                texture: tileData.texture,
+                                position: tileData.position,
+                                normalized: tileData.normalized !== false,
                                 tile: tile
                             });
-                        } else if (tileInfo.vectors) {
+                        } else if (tileData.vectors) {
                             // Flatten vector meshes into a simple draw list.
 
-                            if (tileInfo.vectors.fills) {
-                                tileInfo.vectors.fills.matrix = transformMatrix;
+                            if (tileData.vectors.fills) {
+                                tileData.vectors.fills.matrix = transformMatrix;
                             }
-                            if (tileInfo.vectors.lines) {
-                                tileInfo.vectors.lines.matrix = transformMatrix;
+                            if (tileData.vectors.lines) {
+                                tileData.vectors.lines.matrix = transformMatrix;
                             }
-                            if (tileInfo.vectors.linePrimitives) {
-                                for (const lineBatch of tileInfo.vectors.linePrimitives) {
+                            if (tileData.vectors.linePrimitives) {
+                                for (const lineBatch of tileData.vectors.linePrimitives) {
                                     lineBatch.matrix = transformMatrix;
                                 }
                             }
-                            if (tileInfo.vectors.points) {
-                                tileInfo.vectors.points.matrix = transformMatrix;
+                            if (tileData.vectors.points) {
+                                tileData.vectors.points.matrix = transformMatrix;
                             }
 
-                            vecPayload.push(tileInfo.vectors);
-                        } else if (tileInfo.__flexEmpty) {
+                            vecPayload.push(tileData.vectors);
+                        } else if (tileData.__flexEmpty) {
                             // Legitimately empty vector tile (no geometry overlapped it):
                             // nothing to draw, and NOT an error — never tint it.
                             continue;
