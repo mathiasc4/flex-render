@@ -424,7 +424,13 @@
             if (!this.constructor.idPattern.test(options.uniqueId)) {
                 throw new Error("$.FlexRenderer::constructor: invalid ID! Id can contain only letters, numbers and underscore. ID: " + options.uniqueId);
             }
-            this.uniqueId = options.uniqueId;
+
+            /**
+             * FlexRenderer instance ID.
+             * @type {string}
+             */
+            this.id = options.uniqueId;
+
             this._rendererInstanceId = ++this.constructor._rendererInstanceIdSeed;
             this._destroyed = false;
 
@@ -520,7 +526,7 @@
                     if (entry.webGLPreferredVersion !== this.webGLPreferredVersion) {
                         throw new Error(
                             `$.FlexRenderer::constructor: shared context '${this._sharedContextKey}' already exists with ` +
-                            `WebGL version '${entry.webGLPreferredVersion}', but renderer '${this.uniqueId}' requested ` +
+                            `WebGL version '${entry.webGLPreferredVersion}', but renderer '${this.id}' requested ` +
                             `'${this.webGLPreferredVersion}'. Use the same webGLPreferredVersion or a different sharedContextKey.`
                         );
                     }
@@ -546,7 +552,7 @@
                             this._warningsEmitted.add("shared-context-options-ignored");
                             $.console.warn(
                                 `FlexRenderer shared context '${this._sharedContextKey}' already exists. ` +
-                                `Ignoring canvasOptions requested by renderer '${this.uniqueId}'. First owner wins.`,
+                                `Ignoring canvasOptions requested by renderer '${this.id}'. First owner wins.`,
                                 {
                                     existing: existingOptions,
                                     requested: requestedOptions
@@ -794,7 +800,7 @@
 
                     return {
                         instanceId: renderer._rendererInstanceId,
-                        uniqueId: renderer.uniqueId || null,
+                        uniqueId: renderer.id || null,
                         viewerId: viewerId,
                     };
                 })
@@ -1839,7 +1845,7 @@
                 if (!this._warningsEmitted.has("shared-context-lost-render-skip")) {
                     this._warningsEmitted.add("shared-context-lost-render-skip");
                     $.console.warn(
-                        `FlexRenderer shared context '${sharedEntry.key}' is lost; skipping renderer '${this.uniqueId}'.`
+                        `FlexRenderer shared context '${sharedEntry.key}' is lost; skipping renderer '${this.id}'.`
                     );
                 }
 
@@ -1856,7 +1862,7 @@
                 const activeRenderer = sharedEntry.activeRenderer;
                 const message =
                     `FlexRenderer shared context '${sharedEntry.key}' is already rendering ` +
-                    `'${activeRenderer ? activeRenderer.uniqueId : "unknown"}'; skipping renderer '${this.uniqueId}'.`;
+                    `'${activeRenderer ? activeRenderer.id : "unknown"}'; skipping renderer '${this.id}'.`;
 
                 if (this.debug || this._sharedContextBusyPolicy === "throw") {
                     throw new Error(message);
