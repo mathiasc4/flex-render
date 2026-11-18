@@ -51,6 +51,22 @@
      */
 
     /**
+     * Drawer-level interaction observer configuration.
+     *
+     * This controls whether `FlexDrawer` observes pointer/mouse events and how it
+     * forwards those events to the renderer-owned interaction state. These options
+     * are drawer configuration options, not `FlexRenderer` interaction-state update
+     * options.
+     *
+     * @typedef {Object} FlexDrawerInteractionOptions
+     * @property {boolean} [enabled=false] - Whether FlexDrawer observes pointer/mouse events and forwards interaction state.
+     * @property {boolean} [preventContextMenu=false] - Prevent the browser context menu on interaction right-click/contextmenu events.
+     * @property {boolean} [notifyOnMove=false] - Emit `interaction-change` notifications for high-frequency pointermove updates.
+     * @property {"all"|"drag"|"none"} [viewerInputCaptureMode="none"] - Viewer input suppression mode. `"none"` leaves OpenSeadragon viewer input unchanged. `"all"` disables OpenSeadragon mouse navigation. `"drag"` disables drag/click/flick gestures but leaves wheel zoom enabled.
+     * @property {HTMLElement|string|function} [eventTarget] - Element (or CSS selector, or `drawer => element` factory) to bind pointer listeners to. Defaults to the viewer container. Use it when the host's overlay stack lives outside that subtree.
+     */
+
+    /**
      * @typedef {Object} FlexDrawerDrawerOptions
      * @memberof OpenSeadragon
      * @property {boolean} [usePrivateCache=true]
@@ -174,6 +190,20 @@
             });
         }
 
+        // PUBLIC STATIC GETTERS/SETTERS
+
+        /**
+         * Deprecated static getter, use `generateId()` instead.
+         *
+         * @deprecated
+         */
+        static get idGenerator() {
+            $.console.warn("OpenSeadragon.FlexDrawer.idGenerator is deprecated. Use OpenSeadragon.FlexDrawer.generateId() instead.");
+            return this.generateId();
+        }
+
+        // PUBLIC STATIC METHODS
+
         /**
          * Checks whether the Drawer implementation with the provided options is supported by the browser.
          *
@@ -220,6 +250,8 @@
             return this._idCounter++;
         }
 
+        // PUBLIC INSTANCE GETTERS/SETTERS
+
         /**
          * Default FlexDrawer options.
          *
@@ -241,6 +273,8 @@
                 presentationClearColor: undefined
             };
         }
+
+        // PUBLIC INSTANCE METHODS
 
         /**
          * Returns the FlexDrawer type identifier.
@@ -706,6 +740,78 @@
         }
 
         /**
+         * TODO: Add docstring.
+         */
+        realizeShaderSourceDescriptor(request = {}, descriptor = undefined) {
+            const entry = descriptor === undefined ? request.entry : descriptor;
+            if (!this._isManagedShaderSourceDescriptor(entry)) {
+                return $.Promise.resolve(null);
+            }
+
+            const slotKey = this._getManagedShaderSourceSlotKey(request);
+            let slot = this._managedShaderSourceSlots.get(slotKey);
+            if (!slot) {
+                slot = {
+                    key: slotKey,
+                    worldIndex: this._allocateManagedShaderSourceWorldIndex(),
+                    item: null
+                };
+                this._managedShaderSourceSlots.set(slotKey, slot);
+            }
+
+            return this._openManagedShaderSourceAtSlot(slot, entry, request).then(result => ({
+                worldIndex: result.worldIndex,
+                refreshShader: false,
+                rebuildProgram: false,
+                rebuildDrawer: true,
+                resetItems: false,
+                drawerLocalWorldIndex: true
+            }));
+        }
+
+        /**
+         * Suspends viewer animation, for example when
+         * you are still in the process of modifying the viewer state
+         * and the viewer is forced to re-render unfinished configuration(s).
+         *
+         * @param {string} [reason="manual"]
+         * @returns {void}
+         */
+        suspendRendering(reason = "manual") {
+            this._suspendRenderingDepth++;
+            this._drawReady = false;
+            if (this._rebuildHandle) {
+                clearTimeout(this._rebuildHandle);
+                this._rebuildHandle = null;
+            }
+        }
+
+        /**
+         * Resumes viewer animation from being suspended by `suspendRendering()`.
+         *
+         * @param {string} [reason="manual"]
+         * @returns {void}
+         */
+        resumeRendering(reason = "manual") {
+            if (this._suspendRenderingDepth > 0) {
+                this._suspendRenderingDepth--;
+            }
+            if (this._suspendRenderingDepth > 0) {
+                return;
+            }
+
+            const pending = this._pendingRebuildRequest;
+            this._pendingRebuildRequest = null;
+
+            if (pending) {
+                this._requestRebuild(pending.timeout, pending.force, true);
+            } else {
+                this._refreshDrawReadyState();
+                this.viewer.forceRedraw();
+            }
+        }
+
+        /**
          * Deprecated method, use `configureTiledImageShaderLayer()` instead.
          *
          * @deprecated
@@ -734,6 +840,468 @@
             $.console.warn("OpenSeadragon.FlexDrawer.getOverriddenShaderConfig() is deprecated. Use OpenSeadragon.FlexDrawer.getCustomShaderLayerConfig() instead.");
             this.getCustomShaderLayerConfig(key);
         }
+
+        // todo documment
+        getPackCount(ti) {
+            const world = this.viewer.world;
+            if (!world) {
+                return 1;
+            }
+
+            let tiledImage = ti;
+            if (typeof ti === "number") {
+                tiledImage = world.getItemAt(ti);
+            }
+            if (!tiledImage) {
+                return 1;
+            }
+
+            return tiledImage.__flexPackCount || 1;
+        }
+
+        /**
+         * Components carried by one texture-array layer of this image: 4 for RGBA8/RGBA16F,
+         * 2 for RG16F, 1 for R16F. Defaults to 4 until tile metadata arrives, which is what
+         * every format supported before the narrow ones carried anyway.
+         *
+         * @param {OpenSeadragon.TiledImage|number} ti tiled image or its world index
+         * @return {number}
+         */
+        getComponentsPerPack(ti) {
+            const world = this.viewer.world;
+            if (!world) {
+                return 4;
+            }
+
+            let tiledImage = ti;
+            if (typeof ti === "number") {
+                tiledImage = world.getItemAt(ti);
+            }
+            if (!tiledImage) {
+                return 4;
+            }
+
+            return tiledImage.__flexComponentsPerPack || 4;
+        }
+
+        /**
+         * TODO: Add docstring.
+         */
+        getChannelCount(ti) {
+            const world = this.viewer.world;
+            if (!world) {
+                return 4;
+            }
+
+            let tiledImage = ti;
+            if (typeof ti === "number") {
+                tiledImage = world.getItemAt(ti);
+            }
+            if (!tiledImage) {
+                return 4;
+            }
+
+            // fall back to packCount * componentsPerPack, preserving old semantics for RGBA
+            if (typeof tiledImage.__flexChannelCount === "number") {
+                return tiledImage.__flexChannelCount;
+            }
+            const pc = tiledImage.__flexPackCount || 1;
+            return pc * (tiledImage.__flexComponentsPerPack || 4);
+        }
+
+        /**
+         * Build the current second-pass uniform payload for a set of shaders.
+         * The returned array is backend-neutral input for `renderer.renderSecondPass(...)`
+         * and `renderer.renderSecondPassToTexture(...)`.
+         * @param {Object} [view=undefined]
+         * @param {Object.<string, ShaderLayer>} [shaderMap=this.renderer.getAllShaders()]
+         * @param {string[]} [shaderOrder=this.renderer.getShaderLayerOrder()]
+         * @return {SPRenderPackage[]}
+         */
+        getCurrentShaderRenderArray(view = undefined, shaderMap = undefined, shaderOrder = undefined) {
+            view = this._resolveRenderView(view);
+            shaderMap = shaderMap || this.renderer.getAllShaders();
+            shaderOrder = shaderOrder || this.renderer.getShaderLayerOrder();
+            return this._collectShaderUniforms(shaderMap, shaderOrder, view);
+        }
+
+        /**
+         * Render the current visualization into an offscreen target using the active backend's
+         * `renderSecondPassToTexture(...)` implementation.
+         *
+         * This is the public drawer-level convenience wrapper for callers that want a texture
+         * result but do not want to assemble the second-pass render array themselves.
+         *
+         * @param {Object} [options]
+         * @return {Object}
+         */
+        renderVisualizationToTexture(options = {}) {
+            const view = this._resolveRenderView(options.view);
+            const shaderMap = options.shaderMap || this.renderer.getAllShaders();
+            const shaderOrder = options.shaderOrder || this.renderer.getShaderLayerOrder();
+            const renderArray = this._collectShaderUniforms(shaderMap, shaderOrder, view);
+            return this.renderer.renderSecondPassToTexture(renderArray, options);
+        }
+
+        /**
+         * Drawer-level convenience API for updating the renderer-owned inspector state.
+         *
+         * The drawer does not implement inspector rendering itself and does not synchronize
+         * inspector state to the navigator. Backend implementations must consume the state
+         * through `renderer.getInspectorState()`.
+         *
+         * @param {Partial<InspectorState>|undefined} state
+         * @return {InspectorState}
+         */
+        setInspectorState(state) {
+            return this.renderer.setInspectorState(state, {
+                reason: "drawer-set-inspector-state"
+            });
+        }
+
+        /**
+         * Reset inspector state through the renderer-owned API.
+         *
+         * @return {InspectorState}
+         */
+        clearInspectorState() {
+            return this.setInspectorState(undefined);
+        }
+
+        /**
+         * Convert a client-space point ({clientX, clientY} from a DOM event,
+         * or any object with those fields) into renderer framebuffer pixels.
+         *
+         * Returned coordinates use physical framebuffer pixels with bottom-left
+         * origin, directly comparable to `gl_FragCoord.xy`. The conversion is
+         * devicePixelRatio-aware because `canvas.width / rect.width` already
+         * folds DPR into the scale factor.
+         *
+         * Intended for application code that drives `inspector.centerPx` from
+         * a pointer event. Returns `{x:0, y:0}` when no canvas or event target
+         * is available.
+         *
+         * @param {{clientX: number, clientY: number}} point
+         * @return {{x: number, y: number}}
+         */
+        clientPointToFramebufferPx(point) {
+            const canvas = this.renderer && this.renderer.getPresentationCanvas();
+            // The rect must come from the presented canvas, not from whatever element the
+            // listeners happen to be bound to — see _getInteractionCoordinateElement().
+            const target = this._getInteractionCoordinateElement();
+
+            if (!canvas || !target || typeof target.getBoundingClientRect !== "function") {
+                return { x: 0, y: 0 };
+            }
+
+            const rect = target.getBoundingClientRect();
+            const scaleX = rect.width ? canvas.width / rect.width : 1;
+            const scaleY = rect.height ? canvas.height / rect.height : 1;
+
+            return {
+                x: (point.clientX - rect.left) * scaleX,
+                y: (rect.bottom - point.clientY) * scaleY,
+            };
+        }
+
+        /**
+         * Update drawer-level interaction observer options.
+         *
+         * This is the main implementation for drawer-side interaction configuration.
+         * It controls whether FlexDrawer observes pointer/mouse events and how those
+         * events are forwarded to the renderer-owned interaction state.
+         *
+         * The second argument is forwarded only when this method needs to mutate
+         * renderer-owned interaction state because `enabled` changed.
+         *
+         * @param {boolean|Partial<FlexDrawerInteractionOptions>} interaction
+         * @param {InteractionStateUpdateOptions} [stateOptions={}] - Renderer state update options used only when enabling/disabling forwarding.
+         * @return {FlexDrawerInteractionOptions}
+         */
+        setInteractionOptions(interaction, stateOptions = {}) {
+            const previousEnabled = this._interactionEnabled;
+            const previousOptions = this.getInteractionOptions();
+            const previousViewerInputCaptureMode = previousOptions.viewerInputCaptureMode || "none";
+
+            const nextOptions = this._normalizeInteractionOptions(
+                interaction && typeof interaction === "object" ?
+                    $.extend(true, {}, this._interactionOptions, interaction) :
+                    interaction
+            );
+
+            this._interactionOptions = nextOptions;
+
+            if (nextOptions.enabled) {
+                // A changed eventTarget must move the listeners: _attachInteractionListeners()
+                // is a no-op while a previous binding exists.
+                if (this._interactionListeners &&
+                    this._interactionListeners.target !== this._getInteractionEventTarget()) {
+                    this._detachInteractionListeners();
+                }
+
+                if (!this._interactionListeners) {
+                    this._attachInteractionListeners();
+                    this._warnOnCoveredInteractionTarget();
+                }
+
+                if (!this._interactionListeners) {
+                    this._interactionEnabled = false;
+                    this._interactionOptions.enabled = false;
+                    return this.getInteractionOptions();
+                }
+
+                this._interactionEnabled = true;
+                this._interactionOptions.enabled = true;
+                // forwarding is on: a later disable is a new situation and warns again.
+                // Guarded: the base constructor reaches this through _createDrawingElement(),
+                // before the subclass constructor body has run.
+                this._interactionWarnedTypes().clear();
+
+                if (
+                    previousViewerInputCaptureMode !== "none" &&
+                    this._interactionOptions.viewerInputCaptureMode === "none"
+                ) {
+                    this._restoreInteractionViewerInputDefaults();
+                } else {
+                    this._syncInteractionViewerInputCapture();
+                }
+
+                if (!previousEnabled) {
+                    this.setInteractionState({
+                        enabled: true
+                    }, $.extend(true, {
+                        reason: "drawer-enable-interaction"
+                    }, stateOptions));
+                }
+
+                return this.getInteractionOptions();
+            }
+
+            this._interactionEnabled = false;
+            this._interactionOptions.enabled = false;
+            this._detachInteractionListeners();
+            this._resetInteractionTracking();
+            this._releaseInteractionViewerInputCapture();
+
+            this.clearInteractionState($.extend(true, {
+                reason: "drawer-disable-interaction"
+            }, stateOptions));
+
+            return this.getInteractionOptions();
+        }
+
+        /**
+         * Return drawer-level interaction observer options.
+         *
+         * @return {FlexDrawerInteractionOptions}
+         */
+        getInteractionOptions() {
+            return $.extend(true, {}, this._interactionOptions);
+        }
+
+        /**
+         * Enable or disable drawer-side interaction observation and forwarding.
+         *
+         * On FlexDrawer, "interaction enabled" means the drawer observes pointer/mouse
+         * events and forwards normalized interaction state to FlexRenderer.
+         *
+         * This is a convenience wrapper around `setInteractionOptions(...)`.
+         *
+         * @param {boolean} enabled
+         * @param {InteractionStateUpdateOptions} [stateOptions={}] - Renderer state update options used only for the enable/disable state mutation.
+         * @return {FlexDrawerInteractionOptions}
+         */
+        setInteractionEnabled(enabled, stateOptions = {}) {
+            return this.setInteractionOptions({
+                enabled: !!enabled
+            }, stateOptions);
+        }
+
+        /**
+         * Return whether drawer-side interaction observation and forwarding is enabled.
+         *
+         * @return {boolean}
+         */
+        isInteractionEnabled() {
+            return !!this.getInteractionOptions().enabled;
+        }
+
+        /**
+         * Forward an interaction-state patch to the renderer-owned interaction API.
+         *
+         * @param {Partial<InteractionState>|undefined} state
+         * @param {InteractionStateUpdateOptions} [options={}]
+         * @return {InteractionState}
+         */
+        setInteractionState(state = undefined, options = {}) {
+            if (!this.renderer || typeof this.renderer.setInteractionState !== "function") {
+                return OpenSeadragon.FlexRenderer.normalizeInteractionState();
+            }
+
+            return this.renderer.setInteractionState(state, $.extend(true, {
+                reason: "drawer-set-interaction-state"
+            }, options));
+        }
+
+        /**
+         * Return the renderer-owned canonical interaction state.
+         *
+         * @return {InteractionState}
+         */
+        getInteractionState() {
+            if (!this.renderer || typeof this.renderer.getInteractionState !== "function") {
+                return OpenSeadragon.FlexRenderer.normalizeInteractionState();
+            }
+
+            return this.renderer.getInteractionState();
+        }
+
+        /**
+         * Clear drawer-local interaction tracking and renderer-owned interaction state.
+         *
+         * @param {InteractionStateUpdateOptions} [options={}]
+         * @return {InteractionState}
+         */
+        clearInteractionState(options = {}) {
+            this._resetInteractionTracking();
+
+            if (!this.renderer || typeof this.renderer.clearInteractionState !== "function") {
+                return OpenSeadragon.FlexRenderer.normalizeInteractionState();
+            }
+
+            return this.renderer.clearInteractionState($.extend(true, {
+                reason: "drawer-clear-interaction-state"
+            }, options));
+        }
+
+        /**
+         * Override the image-smoothing flag for a single Tiled Image. Falls back to the
+         * drawer-wide value when undefined.
+         *
+         * Note: the sampler filter is baked into prepared textures at upload time, and
+         * OpenSeadragon's tile cache is keyed by tile content, not tiledImage identity.
+         * If two tiledImages reference the same source tiles, they will share the
+         * cached prepared textures — the first uploader wins the filter. In the common
+         * case where the per-source flag matches the source's identity, this is fine;
+         * setInternalCacheNeedsRefresh() forces re-preparation when the flag flips.
+         *
+         * @param {OpenSeadragon.TiledImage} tiledImage
+         * @param {boolean | null} [enabled=null] true → gl.LINEAR, false → gl.NEAREST,
+         *     null -> inherit drawer default
+         */
+        setTiledImageSmoothingEnabled(tiledImage, enabled = null){
+            if (!tiledImage) {
+                return;
+            }
+            const normalized = enabled === null || enabled === undefined ? undefined : !!enabled;
+            if (tiledImage.__flexImageSmoothingEnabled === normalized) {
+                return;
+            }
+            tiledImage.__flexImageSmoothingEnabled = normalized;
+            this.setInternalCacheNeedsRefresh();
+            if (typeof tiledImage.requestInvalidate === "function") {
+                tiledImage.requestInvalidate(true);
+            } else {
+                this.viewer.requestInvalidate(false);
+            }
+        }
+
+        /**
+         * TODO: Add docstring.
+         */
+        async createTileInfoFromSource({ data, type, tile, tiledImage }) {
+            if (type === "undefined") {
+                return null;
+            }
+
+            if (type === "vector-mesh" || (data && (data.fills || data.lines || data.linePrimitives || data.points || data.__suspicious))) {
+                // The worker flags a tile where geometry with real coverage overlapped yet
+                // nothing meshed. That is "data expected here, none produced" — surface it as
+                // a diagnostic (amber when diagnostics are on) rather than a silent blank.
+                if (data && data.__suspicious) {
+                    return this._createDiagnosticTileInfo("expected-data-missing");
+                }
+
+                const result = await this.renderer.prepareVectorTile({
+                    data: data
+                });
+
+                if (!result.ok) {
+                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
+                }
+
+                return {
+                    position: null,
+                    texture: null,
+                    resource: result.resource,
+                    vectors: result.vectors,
+                    // ok but nothing uploaded: a genuinely empty (no-data) tile. Marked so the
+                    // draw loop skips it silently instead of tinting it as invalid.
+                    __flexEmpty: !result.vectors
+                };
+            }
+
+            const isGpuTextureSet = type === "gpuTextureSet" || (data && typeof data.getType === "function" && data.getType() === "gpuTextureSet");
+
+            if (isGpuTextureSet) {
+                const result = await this.renderer.prepareGpuTextureTile({
+                    data: data,
+                    textureOptions: this._getPreparedTileTextureOptions(tiledImage)
+                });
+
+                if (!result.ok) {
+                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
+                }
+
+                const gpuPackCount = result.packCount || result.textureDepth || 1;
+                const gpuComponentsPerPack = result.componentsPerPack || 4;
+
+                this._updatePackMetadata(
+                    tiledImage,
+                    gpuPackCount,
+                    result.channelCount || gpuPackCount * gpuComponentsPerPack,
+                    // `normalized: false` means the upload keeps raw float values -- exactly the
+                    // data that an RGBA8 first-pass target would quantize and clamp away.
+                    result.normalized === false ? "float16" : "unorm8",
+                    gpuComponentsPerPack
+                );
+
+                if (this._packLayoutDirty) {
+                    // TODO: is this refreshing logic necessary?
+                    //  this._refreshPackLayoutNow();
+                    this._packLayoutDirty = false;
+                    this._requestRebuild();
+                }
+
+                return this._createPreparedRasterTileInfo(result, tile, tiledImage);
+            }
+
+            if (this._isKnownTaintedBitmapTileData(data, tiledImage)) {
+                return this._createDiagnosticTileInfo("tainted-data");
+            }
+
+            const result = await this.renderer.prepareBitmapTile({
+                data: data,
+                textureOptions: this._getPreparedTileTextureOptions(tiledImage)
+            });
+
+            if (!result.ok) {
+                return this._createDiagnosticTileInfoFromPreparationFailure(result);
+            }
+
+            // Bitmap tiles are always 8-bit unorm; stated rather than left undefined so an
+            // image swapped from a float source back to a bitmap one releases the upgrade.
+            this._updatePackMetadata(
+                tiledImage,
+                result.packCount || 1,
+                result.channelCount || 4,
+                "unorm8"
+            );
+
+            return this._createPreparedRasterTileInfo(result, tile, tiledImage);
+        }
+
+        // PRIVATE INSTANCE METHODS
 
         /**
          * Creates an HTML canvas element which this Drawer will be drawing into.
@@ -1187,33 +1755,6 @@
             });
         }
 
-        realizeShaderSourceDescriptor(request = {}, descriptor = undefined) {
-            const entry = descriptor === undefined ? request.entry : descriptor;
-            if (!this._isManagedShaderSourceDescriptor(entry)) {
-                return $.Promise.resolve(null);
-            }
-
-            const slotKey = this._getManagedShaderSourceSlotKey(request);
-            let slot = this._managedShaderSourceSlots.get(slotKey);
-            if (!slot) {
-                slot = {
-                    key: slotKey,
-                    worldIndex: this._allocateManagedShaderSourceWorldIndex(),
-                    item: null
-                };
-                this._managedShaderSourceSlots.set(slotKey, slot);
-            }
-
-            return this._openManagedShaderSourceAtSlot(slot, entry, request).then(result => ({
-                worldIndex: result.worldIndex,
-                refreshShader: false,
-                rebuildProgram: false,
-                rebuildDrawer: true,
-                resetItems: false,
-                drawerLocalWorldIndex: true
-            }));
-        }
-
         _resolveSourceRequestResult(request, result) {
             if (result === undefined || result === null || result === false) {
                 return null;
@@ -1359,40 +1900,6 @@
             });
         }
 
-        /**
-         * This methods can suspend viewer animation, for example when
-         * you are still in the process of modifying the viewer state
-         * and the viewer is forced to re-render unfinished configuration(s).
-         * @param reason
-         */
-        suspendRendering(reason = "manual") {
-            this._suspendRenderingDepth++;
-            this._drawReady = false;
-            if (this._rebuildHandle) {
-                clearTimeout(this._rebuildHandle);
-                this._rebuildHandle = null;
-            }
-        }
-
-        resumeRendering(reason = "manual") {
-            if (this._suspendRenderingDepth > 0) {
-                this._suspendRenderingDepth--;
-            }
-            if (this._suspendRenderingDepth > 0) {
-                return;
-            }
-
-            const pending = this._pendingRebuildRequest;
-            this._pendingRebuildRequest = null;
-
-            if (pending) {
-                this._requestRebuild(pending.timeout, pending.force, true);
-            } else {
-                this._refreshDrawReadyState();
-                this.viewer.forceRedraw();
-            }
-        }
-
         _isRenderingSuspended() {
             return this._suspendRenderingDepth > 0;
         }
@@ -1407,75 +1914,13 @@
             return this._drawReady;
         }
 
-        // todo documment
-        getPackCount(ti) {
-            const world = this.viewer.world;
-            if (!world) {
-                return 1;
-            }
-
-            let tiledImage = ti;
-            if (typeof ti === "number") {
-                tiledImage = world.getItemAt(ti);
-            }
-            if (!tiledImage) {
-                return 1;
-            }
-
-            return tiledImage.__flexPackCount || 1;
-        }
-
-        /**
-         * Components carried by one texture-array layer of this image: 4 for RGBA8/RGBA16F,
-         * 2 for RG16F, 1 for R16F. Defaults to 4 until tile metadata arrives, which is what
-         * every format supported before the narrow ones carried anyway.
-         * @param {OpenSeadragon.TiledImage|number} ti tiled image or its world index
-         * @return {number}
-         */
-        getComponentsPerPack(ti) {
-            const world = this.viewer.world;
-            if (!world) {
-                return 4;
-            }
-
-            let tiledImage = ti;
-            if (typeof ti === "number") {
-                tiledImage = world.getItemAt(ti);
-            }
-            if (!tiledImage) {
-                return 4;
-            }
-
-            return tiledImage.__flexComponentsPerPack || 4;
-        }
-
-        getChannelCount(ti) {
-            const world = this.viewer.world;
-            if (!world) {
-                return 4;
-            }
-
-            let tiledImage = ti;
-            if (typeof ti === "number") {
-                tiledImage = world.getItemAt(ti);
-            }
-            if (!tiledImage) {
-                return 4;
-            }
-
-            // fall back to packCount * componentsPerPack, preserving old semantics for RGBA
-            if (typeof tiledImage.__flexChannelCount === "number") {
-                return tiledImage.__flexChannelCount;
-            }
-            const pc = tiledImage.__flexPackCount || 1;
-            return pc * (tiledImage.__flexComponentsPerPack || 4);
-        }
-
         _hasInvalidBuildState() {
             return this._requestBuildStamp > this._buildStamp;
         }
 
         /**
+         * Requests a rebuild of the underlying renderer's rendering pipeline's second pass.
+         *
          * @private
          * @param timeout
          * @param force
@@ -1544,7 +1989,9 @@
                     this._computeOffscreenLayerCount(),
                     this.viewer.world.getItemCount()
                 );
+
                 this._updatePackLayout();
+
                 try {
                     this.renderer.registerProgram(null, this.renderer.backend.secondPassProgramKey);
                 } catch (e) {
@@ -1653,81 +2100,6 @@
                 zoom: this.viewport.getZoom(true)
             };
         }
-
-        /**
-         * Build the current second-pass uniform payload for a set of shaders.
-         * The returned array is backend-neutral input for `renderer.renderSecondPass(...)`
-         * and `renderer.renderSecondPassToTexture(...)`.
-         * @param {Object} [view=undefined]
-         * @param {Object.<string, ShaderLayer>} [shaderMap=this.renderer.getAllShaders()]
-         * @param {string[]} [shaderOrder=this.renderer.getShaderLayerOrder()]
-         * @return {SPRenderPackage[]}
-         */
-        getCurrentShaderRenderArray(view = undefined, shaderMap = undefined, shaderOrder = undefined) {
-            view = this._resolveRenderView(view);
-            shaderMap = shaderMap || this.renderer.getAllShaders();
-            shaderOrder = shaderOrder || this.renderer.getShaderLayerOrder();
-            return this._collectShaderUniforms(shaderMap, shaderOrder, view);
-        }
-
-        /**
-         * Render the current visualization into an offscreen target using the active backend's
-         * `renderSecondPassToTexture(...)` implementation.
-         *
-         * This is the public drawer-level convenience wrapper for callers that want a texture
-         * result but do not want to assemble the second-pass render array themselves.
-         *
-         * @param {Object} [options]
-         * @return {Object}
-         */
-        renderVisualizationToTexture(options = {}) {
-            const view = this._resolveRenderView(options.view);
-            const shaderMap = options.shaderMap || this.renderer.getAllShaders();
-            const shaderOrder = options.shaderOrder || this.renderer.getShaderLayerOrder();
-            const renderArray = this._collectShaderUniforms(shaderMap, shaderOrder, view);
-            return this.renderer.renderSecondPassToTexture(renderArray, options);
-        }
-
-        /**
-         * Drawer-level convenience API for updating the renderer-owned inspector state.
-         *
-         * The drawer does not implement inspector rendering itself and does not synchronize
-         * inspector state to the navigator. Backend implementations must consume the state
-         * through `renderer.getInspectorState()`.
-         *
-         * @param {Partial<InspectorState>|undefined} state
-         * @return {InspectorState}
-         */
-        setInspectorState(state) {
-            return this.renderer.setInspectorState(state, {
-                reason: "drawer-set-inspector-state"
-            });
-        }
-
-        /**
-         * Reset inspector state through the renderer-owned API.
-         *
-         * @return {InspectorState}
-         */
-        clearInspectorState() {
-            return this.setInspectorState(undefined);
-        }
-
-        /**
-         * Drawer-level interaction observer configuration.
-         *
-         * This controls whether `FlexDrawer` observes pointer/mouse events and how it
-         * forwards those events to the renderer-owned interaction state. These options
-         * are drawer configuration options, not `FlexRenderer` interaction-state update
-         * options.
-         *
-         * @typedef {Object} FlexDrawerInteractionOptions
-         * @property {boolean} [enabled=false] - Whether FlexDrawer observes pointer/mouse events and forwards interaction state.
-         * @property {boolean} [preventContextMenu=false] - Prevent the browser context menu on interaction right-click/contextmenu events.
-         * @property {boolean} [notifyOnMove=false] - Emit `interaction-change` notifications for high-frequency pointermove updates.
-         * @property {"all"|"drag"|"none"} [viewerInputCaptureMode="none"] - Viewer input suppression mode. `"none"` leaves OpenSeadragon viewer input unchanged. `"all"` disables OpenSeadragon mouse navigation. `"drag"` disables drag/click/flick gestures but leaves wheel zoom enabled.
-         * @property {HTMLElement|string|function} [eventTarget] - Element (or CSS selector, or `drawer => element` factory) to bind pointer listeners to. Defaults to the viewer container. Use it when the host's overlay stack lives outside that subtree.
-         */
 
         /**
          * Normalize viewer input capture mode.
@@ -1957,42 +2329,6 @@
                 return presented;
             }
             return this.canvas || this._getInteractionEventTarget();
-        }
-
-        /**
-         * Convert a client-space point ({clientX, clientY} from a DOM event,
-         * or any object with those fields) into renderer framebuffer pixels.
-         *
-         * Returned coordinates use physical framebuffer pixels with bottom-left
-         * origin, directly comparable to `gl_FragCoord.xy`. The conversion is
-         * devicePixelRatio-aware because `canvas.width / rect.width` already
-         * folds DPR into the scale factor.
-         *
-         * Intended for application code that drives `inspector.centerPx` from
-         * a pointer event. Returns `{x:0, y:0}` when no canvas or event target
-         * is available.
-         *
-         * @param {{clientX: number, clientY: number}} point
-         * @return {{x: number, y: number}}
-         */
-        clientPointToFramebufferPx(point) {
-            const canvas = this.renderer && this.renderer.getPresentationCanvas();
-            // The rect must come from the presented canvas, not from whatever element the
-            // listeners happen to be bound to — see _getInteractionCoordinateElement().
-            const target = this._getInteractionCoordinateElement();
-
-            if (!canvas || !target || typeof target.getBoundingClientRect !== "function") {
-                return { x: 0, y: 0 };
-            }
-
-            const rect = target.getBoundingClientRect();
-            const scaleX = rect.width ? canvas.width / rect.width : 1;
-            const scaleY = rect.height ? canvas.height / rect.height : 1;
-
-            return {
-                x: (point.clientX - rect.left) * scaleX,
-                y: (rect.bottom - point.clientY) * scaleY,
-            };
         }
 
         /**
@@ -2549,176 +2885,6 @@
         }
 
         /**
-         * Update drawer-level interaction observer options.
-         *
-         * This is the main implementation for drawer-side interaction configuration.
-         * It controls whether FlexDrawer observes pointer/mouse events and how those
-         * events are forwarded to the renderer-owned interaction state.
-         *
-         * The second argument is forwarded only when this method needs to mutate
-         * renderer-owned interaction state because `enabled` changed.
-         *
-         * @param {boolean|Partial<FlexDrawerInteractionOptions>} interaction
-         * @param {InteractionStateUpdateOptions} [stateOptions={}] - Renderer state update options used only when enabling/disabling forwarding.
-         * @return {FlexDrawerInteractionOptions}
-         */
-        setInteractionOptions(interaction, stateOptions = {}) {
-            const previousEnabled = this._interactionEnabled;
-            const previousOptions = this.getInteractionOptions();
-            const previousViewerInputCaptureMode = previousOptions.viewerInputCaptureMode || "none";
-
-            const nextOptions = this._normalizeInteractionOptions(
-                interaction && typeof interaction === "object" ?
-                    $.extend(true, {}, this._interactionOptions, interaction) :
-                    interaction
-            );
-
-            this._interactionOptions = nextOptions;
-
-            if (nextOptions.enabled) {
-                // A changed eventTarget must move the listeners: _attachInteractionListeners()
-                // is a no-op while a previous binding exists.
-                if (this._interactionListeners &&
-                        this._interactionListeners.target !== this._getInteractionEventTarget()) {
-                    this._detachInteractionListeners();
-                }
-
-                if (!this._interactionListeners) {
-                    this._attachInteractionListeners();
-                    this._warnOnCoveredInteractionTarget();
-                }
-
-                if (!this._interactionListeners) {
-                    this._interactionEnabled = false;
-                    this._interactionOptions.enabled = false;
-                    return this.getInteractionOptions();
-                }
-
-                this._interactionEnabled = true;
-                this._interactionOptions.enabled = true;
-                // forwarding is on: a later disable is a new situation and warns again.
-                // Guarded: the base constructor reaches this through _createDrawingElement(),
-                // before the subclass constructor body has run.
-                this._interactionWarnedTypes().clear();
-
-                if (
-                    previousViewerInputCaptureMode !== "none" &&
-                    this._interactionOptions.viewerInputCaptureMode === "none"
-                ) {
-                    this._restoreInteractionViewerInputDefaults();
-                } else {
-                    this._syncInteractionViewerInputCapture();
-                }
-
-                if (!previousEnabled) {
-                    this.setInteractionState({
-                        enabled: true
-                    }, $.extend(true, {
-                        reason: "drawer-enable-interaction"
-                    }, stateOptions));
-                }
-
-                return this.getInteractionOptions();
-            }
-
-            this._interactionEnabled = false;
-            this._interactionOptions.enabled = false;
-            this._detachInteractionListeners();
-            this._resetInteractionTracking();
-            this._releaseInteractionViewerInputCapture();
-
-            this.clearInteractionState($.extend(true, {
-                reason: "drawer-disable-interaction"
-            }, stateOptions));
-
-            return this.getInteractionOptions();
-        }
-
-        /**
-         * Return drawer-level interaction observer options.
-         *
-         * @return {FlexDrawerInteractionOptions}
-         */
-        getInteractionOptions() {
-            return $.extend(true, {}, this._interactionOptions);
-        }
-
-        /**
-         * Enable or disable drawer-side interaction observation and forwarding.
-         *
-         * On FlexDrawer, "interaction enabled" means the drawer observes pointer/mouse
-         * events and forwards normalized interaction state to FlexRenderer.
-         *
-         * This is a convenience wrapper around `setInteractionOptions(...)`.
-         *
-         * @param {boolean} enabled
-         * @param {InteractionStateUpdateOptions} [stateOptions={}] - Renderer state update options used only for the enable/disable state mutation.
-         * @return {FlexDrawerInteractionOptions}
-         */
-        setInteractionEnabled(enabled, stateOptions = {}) {
-            return this.setInteractionOptions({
-                enabled: !!enabled
-            }, stateOptions);
-        }
-
-        /**
-         * Return whether drawer-side interaction observation and forwarding is enabled.
-         *
-         * @return {boolean}
-         */
-        isInteractionEnabled() {
-            return !!this.getInteractionOptions().enabled;
-        }
-
-        /**
-         * Forward an interaction-state patch to the renderer-owned interaction API.
-         *
-         * @param {Partial<InteractionState>|undefined} state
-         * @param {InteractionStateUpdateOptions} [options={}]
-         * @return {InteractionState}
-         */
-        setInteractionState(state = undefined, options = {}) {
-            if (!this.renderer || typeof this.renderer.setInteractionState !== "function") {
-                return OpenSeadragon.FlexRenderer.normalizeInteractionState();
-            }
-
-            return this.renderer.setInteractionState(state, $.extend(true, {
-                reason: "drawer-set-interaction-state"
-            }, options));
-        }
-
-        /**
-         * Return the renderer-owned canonical interaction state.
-         *
-         * @return {InteractionState}
-         */
-        getInteractionState() {
-            if (!this.renderer || typeof this.renderer.getInteractionState !== "function") {
-                return OpenSeadragon.FlexRenderer.normalizeInteractionState();
-            }
-
-            return this.renderer.getInteractionState();
-        }
-
-        /**
-         * Clear drawer-local interaction tracking and renderer-owned interaction state.
-         *
-         * @param {InteractionStateUpdateOptions} [options={}]
-         * @return {InteractionState}
-         */
-        clearInteractionState(options = {}) {
-            this._resetInteractionTracking();
-
-            if (!this.renderer || typeof this.renderer.clearInteractionState !== "function") {
-                return OpenSeadragon.FlexRenderer.normalizeInteractionState();
-            }
-
-            return this.renderer.clearInteractionState($.extend(true, {
-                reason: "drawer-clear-interaction-state"
-            }, options));
-        }
-
-        /**
          * Build first-pass render packages from OpenSeadragon TiledImage state.
          *
          * This method is the OpenSeadragon-to-renderer adaptation step for the first
@@ -3090,38 +3256,6 @@
         }
 
         /**
-         * Override the image-smoothing flag for a single tiledImage. Falls back to the
-         * drawer-wide value when undefined.
-         *
-         * Note: the sampler filter is baked into prepared textures at upload time, and
-         * OpenSeadragon's tile cache is keyed by tile content, not tiledImage identity.
-         * If two tiledImages reference the same source tiles, they will share the
-         * cached prepared textures — the first uploader wins the filter. In the common
-         * case where the per-source flag matches the source's identity, this is fine;
-         * setInternalCacheNeedsRefresh() forces re-preparation when the flag flips.
-         *
-         * @param {OpenSeadragon.TiledImage} tiledImage
-         * @param {Boolean|null|undefined} enabled true → gl.LINEAR, false → gl.NEAREST,
-         *     null/undefined → inherit drawer default
-         */
-        setTiledImageSmoothingEnabled(tiledImage, enabled){
-            if (!tiledImage) {
-                return;
-            }
-            const normalized = enabled === null || enabled === undefined ? undefined : !!enabled;
-            if (tiledImage.__flexImageSmoothingEnabled === normalized) {
-                return;
-            }
-            tiledImage.__flexImageSmoothingEnabled = normalized;
-            this.setInternalCacheNeedsRefresh();
-            if (typeof tiledImage.requestInvalidate === "function") {
-                tiledImage.requestInvalidate(true);
-            } else {
-                this.viewer.requestInvalidate(false);
-            }
-        }
-
-        /**
          * Resolve the effective image-smoothing flag for a tiledImage, honoring the
          * per-tiledImage override when present.
          *
@@ -3262,98 +3396,6 @@
             }
 
             return null;
-        }
-
-        async createTileInfoFromSource({ data, type, tile, tiledImage }) {
-            if (type === "undefined") {
-                return null;
-            }
-
-            if (type === "vector-mesh" || (data && (data.fills || data.lines || data.linePrimitives || data.points || data.__suspicious))) {
-                // The worker flags a tile where geometry with real coverage overlapped yet
-                // nothing meshed. That is "data expected here, none produced" — surface it as
-                // a diagnostic (amber when diagnostics are on) rather than a silent blank.
-                if (data && data.__suspicious) {
-                    return this._createDiagnosticTileInfo("expected-data-missing");
-                }
-
-                const result = await this.renderer.prepareVectorTile({
-                    data: data
-                });
-
-                if (!result.ok) {
-                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
-                }
-
-                return {
-                    position: null,
-                    texture: null,
-                    resource: result.resource,
-                    vectors: result.vectors,
-                    // ok but nothing uploaded: a genuinely empty (no-data) tile. Marked so the
-                    // draw loop skips it silently instead of tinting it as invalid.
-                    __flexEmpty: !result.vectors
-                };
-            }
-
-            const isGpuTextureSet = type === "gpuTextureSet" || (data && typeof data.getType === "function" && data.getType() === "gpuTextureSet");
-
-            if (isGpuTextureSet) {
-                const result = await this.renderer.prepareGpuTextureTile({
-                    data: data,
-                    textureOptions: this._getPreparedTileTextureOptions(tiledImage)
-                });
-
-                if (!result.ok) {
-                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
-                }
-
-                const gpuPackCount = result.packCount || result.textureDepth || 1;
-                const gpuComponentsPerPack = result.componentsPerPack || 4;
-
-                this._updatePackMetadata(
-                    tiledImage,
-                    gpuPackCount,
-                    result.channelCount || gpuPackCount * gpuComponentsPerPack,
-                    // `normalized: false` means the upload keeps raw float values -- exactly the
-                    // data that an RGBA8 first-pass target would quantize and clamp away.
-                    result.normalized === false ? "float16" : "unorm8",
-                    gpuComponentsPerPack
-                );
-
-                if (this._packLayoutDirty) {
-                    // TODO: is this refreshing logic necessary?
-                    //  this._refreshPackLayoutNow();
-                    this._packLayoutDirty = false;
-                    this._requestRebuild();
-                }
-
-                return this._createPreparedRasterTileInfo(result, tile, tiledImage);
-            }
-
-            if (this._isKnownTaintedBitmapTileData(data, tiledImage)) {
-                return this._createDiagnosticTileInfo("tainted-data");
-            }
-
-            const result = await this.renderer.prepareBitmapTile({
-                data: data,
-                textureOptions: this._getPreparedTileTextureOptions(tiledImage)
-            });
-
-            if (!result.ok) {
-                return this._createDiagnosticTileInfoFromPreparationFailure(result);
-            }
-
-            // Bitmap tiles are always 8-bit unorm; stated rather than left undefined so an
-            // image swapped from a float source back to a bitmap one releases the upgrade.
-            this._updatePackMetadata(
-                tiledImage,
-                result.packCount || 1,
-                result.channelCount || 4,
-                "unorm8"
-            );
-
-            return this._createPreparedRasterTileInfo(result, tile, tiledImage);
         }
 
         // _refreshPackLayoutNow() {
@@ -3708,20 +3750,14 @@
         _setClip(){
             // no-op: called, handled during rendering from tiledImage data
         }
-
-        /**
-         * Deprecated static getter, use `generateId()` instead.
-         *
-         * @deprecated
-         */
-        static get idGenerator() {
-            $.console.warn("OpenSeadragon.FlexDrawer.idGenerator is deprecated. Use OpenSeadragon.FlexDrawer.generateId() instead.");
-            return this.generateId();
-        }
     }
 
     /**
+     * Private static field used in `generateId()`.
+     *
      * @type {number}
+     * @memberof OpenSeadragon.FlexDrawer
+     * @static
      * @private
      */
     FlexDrawer._idCounter = 0;
