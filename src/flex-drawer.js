@@ -563,6 +563,59 @@
         }
 
         /**
+         * Suspends viewer animation, for example when
+         * you are still in the process of modifying the viewer state
+         * and the viewer is forced to re-render unfinished configuration(s).
+         *
+         * @param {string} [reason="manual"]
+         * @returns {void}
+         */
+        suspendRendering(reason = "manual") {
+            this._suspendRenderingDepth++;
+            this._drawReady = false;
+            if (this._rebuildHandle) {
+                clearTimeout(this._rebuildHandle);
+                this._rebuildHandle = null;
+            }
+        }
+
+        /**
+         * Resumes viewer animation from being suspended by `suspendRendering()`.
+         *
+         * @param {string} [reason="manual"]
+         * @returns {void}
+         */
+        resumeRendering(reason = "manual") {
+            if (this._suspendRenderingDepth > 0) {
+                this._suspendRenderingDepth--;
+            }
+
+            // The function must not return when the depth drops back down to 0 to actually enable rendering.
+            if (this._suspendRenderingDepth > 0) {
+                return;
+            }
+
+            const pending = this._pendingRebuildRequest;
+            this._pendingRebuildRequest = null;
+
+            if (pending) {
+                this._requestRebuild(pending.timeout, pending.force, true);
+            } else {
+                this._refreshDrawReadyState();
+                this.viewer.forceRedraw();
+            }
+        }
+
+        /**
+         * Checks whether viewer animation is currently suspended.
+         *
+         * @return {boolean}
+         */
+        isRenderingSuspended() {
+            return this._suspendRenderingDepth > 0;
+        }
+
+        /**
          * Changes the Shader Layer configuration assigned to a Tiled Image.
          *
          * This method only has an effect in the default rendering mode. In this mode, each Tiled Image has its own
@@ -737,59 +790,6 @@
                 resetItems: false,
                 drawerLocalWorldIndex: true
             }));
-        }
-
-        /**
-         * Suspends viewer animation, for example when
-         * you are still in the process of modifying the viewer state
-         * and the viewer is forced to re-render unfinished configuration(s).
-         *
-         * @param {string} [reason="manual"]
-         * @returns {void}
-         */
-        suspendRendering(reason = "manual") {
-            this._suspendRenderingDepth++;
-            this._drawReady = false;
-            if (this._rebuildHandle) {
-                clearTimeout(this._rebuildHandle);
-                this._rebuildHandle = null;
-            }
-        }
-
-        /**
-         * Resumes viewer animation from being suspended by `suspendRendering()`.
-         *
-         * @param {string} [reason="manual"]
-         * @returns {void}
-         */
-        resumeRendering(reason = "manual") {
-            if (this._suspendRenderingDepth > 0) {
-                this._suspendRenderingDepth--;
-            }
-
-            // The function must not return when the depth drops back down to 0 to actually enable rendering.
-            if (this._suspendRenderingDepth > 0) {
-                return;
-            }
-
-            const pending = this._pendingRebuildRequest;
-            this._pendingRebuildRequest = null;
-
-            if (pending) {
-                this._requestRebuild(pending.timeout, pending.force, true);
-            } else {
-                this._refreshDrawReadyState();
-                this.viewer.forceRedraw();
-            }
-        }
-
-        /**
-         * Checks whether viewer animation is currently suspended.
-         *
-         * @return {boolean}
-         */
-        isRenderingSuspended() {
-            return this._suspendRenderingDepth > 0;
         }
 
         /**
