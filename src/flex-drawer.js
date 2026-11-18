@@ -744,7 +744,7 @@
         }
 
         /**
-         * Rebuild Shader Layers to reflect updated configurations.
+         * Rebuild the custom Shader Layer rendering pipeline to reflect updated configurations.
          *
          * @returns {OpenSeadragon.Promise}
          */
