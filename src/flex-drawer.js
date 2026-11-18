@@ -3601,19 +3601,28 @@
 
         // inside OpenSeadragon.FlexDrawer
 
-        _normalizeCacheData(cache) {
-            if (!cache || cache.type === "undefined") {
-                return { type: "undefined", data: null };
+        /**
+         * @private
+         * @param {OpenSeadragon.CacheRecord} cacheRecord
+         * @return {{type: string, data: *}}
+         */
+        _normalizeCacheData(cacheRecord) {
+            if (cacheRecord.type === "undefined") {
+                return {
+                    type: "undefined",
+                    data: null,
+                };
             }
 
-            let data = cache.data;
+            let data = cacheRecord.data;
+
             if (data instanceof CanvasRenderingContext2D) {
                 data = data.canvas;
             }
 
             return {
-                type: cache.type,
-                data
+                type: cacheRecord.type,
+                data: data,
             };
         }
 
