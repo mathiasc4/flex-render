@@ -402,20 +402,21 @@
         }
 
         /**
+         * Creates the Tile Data representation of the Tile for the internal cache.
+         *
+         * The output of this function is what is returned on subsequent calls to `getDataToDraw()` with this Tile as parameter.
+         *
          * @override
          * @param {OpenSeadragon.CacheRecord} cache - Cache object that stores the resulting Tile Data.
          * @param {OpenSeadragon.Tile} tile - Tile to be represented with Tile Data.
-         * @returns {FlexTileData} The Tile Data which will be used for drawing.
+         * @returns {FlexTileData | null} The Tile Data which will be used for drawing.
          */
         internalCacheCreate(cache, tile) {
             const cacheData = this._normalizeCacheData(cache);
-            const tiledImage = tile.tiledImage;
 
-            return this.createTileInfoFromSource({
-                data: cacheData.data,
-                type: cacheData.type,
+            return this._prepareTileData({
+                cacheData,
                 tile,
-                tiledImage
             }).catch(error => {
                 $.console.error(`Failed to prepare tile data.`, error, cacheData.data);
 
@@ -1159,108 +1160,22 @@
             }
         }
 
-        /**
-         * @typedef {Object} FlexTileData
-         */
+        // DEPRECATED PUBLIC INSTANCE METHODS
 
         /**
-         * TODO: Add docstring.
+         * Deprecated public method. Made private as `_prepareTileData()`.
          *
-         * @returns {FlexTileData | null}
+         * @deprecated
          */
         async createTileInfoFromSource({ data, type, tile, tiledImage }) {
-            if (type === "undefined") {
-                return null;
-            }
-
-            if (type === "vector-mesh" || (data && (data.fills || data.lines || data.linePrimitives || data.points || data.__suspicious))) {
-                // The worker flags a tile where geometry with real coverage overlapped yet
-                // nothing meshed. That is "data expected here, none produced" — surface it as
-                // a diagnostic (amber when diagnostics are on) rather than a silent blank.
-                if (data && data.__suspicious) {
-                    return this._createDiagnosticTileInfo("expected-data-missing");
-                }
-
-                const result = await this.renderer.prepareVectorTile({
-                    data: data
-                });
-
-                if (!result.ok) {
-                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
-                }
-
-                return {
-                    position: null,
-                    texture: null,
-                    resource: result.resource,
-                    vectors: result.vectors,
-                    // ok but nothing uploaded: a genuinely empty (no-data) tile. Marked so the
-                    // draw loop skips it silently instead of tinting it as invalid.
-                    __flexEmpty: !result.vectors
-                };
-            }
-
-            const isGpuTextureSet = type === "gpuTextureSet" || (data && typeof data.getType === "function" && data.getType() === "gpuTextureSet");
-
-            if (isGpuTextureSet) {
-                const result = await this.renderer.prepareGpuTextureTile({
-                    data: data,
-                    textureOptions: this._getPreparedTileTextureOptions(tiledImage)
-                });
-
-                if (!result.ok) {
-                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
-                }
-
-                const gpuPackCount = result.packCount || result.textureDepth || 1;
-                const gpuComponentsPerPack = result.componentsPerPack || 4;
-
-                this._updatePackMetadata(
-                    tiledImage,
-                    gpuPackCount,
-                    result.channelCount || gpuPackCount * gpuComponentsPerPack,
-                    // `normalized: false` means the upload keeps raw float values -- exactly the
-                    // data that an RGBA8 first-pass target would quantize and clamp away.
-                    result.normalized === false ? "float16" : "unorm8",
-                    gpuComponentsPerPack
-                );
-
-                if (this._packLayoutDirty) {
-                    // TODO: is this refreshing logic necessary?
-                    //  this._refreshPackLayoutNow();
-                    this._packLayoutDirty = false;
-                    this._requestRebuild();
-                }
-
-                return this._createPreparedRasterTileInfo(result, tile, tiledImage);
-            }
-
-            if (this._isKnownTaintedBitmapTileData(data, tiledImage)) {
-                return this._createDiagnosticTileInfo("tainted-data");
-            }
-
-            const result = await this.renderer.prepareBitmapTile({
+            $.console.warn("OpenSeadragon.FlexDrawer.createTileInfoFromSource() is a deprecated public method. Avoid its usage.");
+            return this._prepareTileData({
                 data: data,
-                textureOptions: this._getPreparedTileTextureOptions(tiledImage)
+                type: type,
+                tile: tile,
+                tiledImage: tiledImage,
             });
-
-            if (!result.ok) {
-                return this._createDiagnosticTileInfoFromPreparationFailure(result);
-            }
-
-            // Bitmap tiles are always 8-bit unorm; stated rather than left undefined so an
-            // image swapped from a float source back to a bitmap one releases the upgrade.
-            this._updatePackMetadata(
-                tiledImage,
-                result.packCount || 1,
-                result.channelCount || 4,
-                "unorm8"
-            );
-
-            return this._createPreparedRasterTileInfo(result, tile, tiledImage);
         }
-
-        // DEPRECATED PUBLIC INSTANCE METHODS
 
         /**
          * Deprecated method, use `configureTiledImageShaderLayer()` instead.
@@ -1423,6 +1338,117 @@
             }
 
             return canvas;
+        }
+
+        /**
+         * @typedef {Object} FlexTileData
+         * @property position
+         * @property texture
+         * @property vectors
+         * @property resource
+         */
+
+        /**
+         * TODO: Add docstring.
+         *
+         * @param {{type: string, data: *}} cacheData - Data from the Tile's Cache Record.
+         * @param {OpenSeadragon.Tile} tile - Reference to the Tile being processed.
+         * @returns {FlexTileData | null}
+         */
+        async _prepareTileData(cacheData, tile) {
+            const type = cacheData.type;
+            const data = cacheData.data;
+            const tiledImage = tile.tiledImage;
+
+            if (type === "undefined") {
+                return null;
+            }
+
+            if (type === "vector-mesh" || (data && (data.fills || data.lines || data.linePrimitives || data.points || data.__suspicious))) {
+                // The worker flags a tile where geometry with real coverage overlapped yet
+                // nothing meshed. That is "data expected here, none produced" — surface it as
+                // a diagnostic (amber when diagnostics are on) rather than a silent blank.
+                if (data && data.__suspicious) {
+                    return this._createDiagnosticTileInfo("expected-data-missing");
+                }
+
+                const result = await this.renderer.prepareVectorTile({
+                    data: data
+                });
+
+                if (!result.ok) {
+                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
+                }
+
+                return {
+                    position: null,
+                    texture: null,
+                    resource: result.resource,
+                    vectors: result.vectors,
+                    // ok but nothing uploaded: a genuinely empty (no-data) tile. Marked so the
+                    // draw loop skips it silently instead of tinting it as invalid.
+                    __flexEmpty: !result.vectors
+                };
+            }
+
+            const isGpuTextureSet = type === "gpuTextureSet" || (data && typeof data.getType === "function" && data.getType() === "gpuTextureSet");
+
+            if (isGpuTextureSet) {
+                const result = await this.renderer.prepareGpuTextureTile({
+                    data: data,
+                    textureOptions: this._getPreparedTileTextureOptions(tiledImage)
+                });
+
+                if (!result.ok) {
+                    return this._createDiagnosticTileInfoFromPreparationFailure(result);
+                }
+
+                const gpuPackCount = result.packCount || result.textureDepth || 1;
+                const gpuComponentsPerPack = result.componentsPerPack || 4;
+
+                this._updatePackMetadata(
+                    tiledImage,
+                    gpuPackCount,
+                    result.channelCount || gpuPackCount * gpuComponentsPerPack,
+                    // `normalized: false` means the upload keeps raw float values -- exactly the
+                    // data that an RGBA8 first-pass target would quantize and clamp away.
+                    result.normalized === false ? "float16" : "unorm8",
+                    gpuComponentsPerPack
+                );
+
+                if (this._packLayoutDirty) {
+                    // TODO: is this refreshing logic necessary?
+                    //  this._refreshPackLayoutNow();
+                    this._packLayoutDirty = false;
+                    this._requestRebuild();
+                }
+
+                return this._createPreparedRasterTileInfo(result, tile, tiledImage);
+            }
+
+            if (this._isKnownTaintedBitmapTileData(data, tiledImage)) {
+                return this._createDiagnosticTileInfo("tainted-data");
+            }
+
+            const result = await this.renderer.prepareBitmapTile({
+                data: data,
+                textureOptions: this._getPreparedTileTextureOptions(tiledImage)
+            });
+
+            if (!result.ok) {
+                return this._createDiagnosticTileInfoFromPreparationFailure(result);
+            }
+
+            // Bitmap tiles are always 8-bit unorm; stated rather than left undefined so an
+            // image swapped from a float source back to a bitmap one releases the upgrade.
+            this._updatePackMetadata(
+                tiledImage,
+                result.packCount || 1,
+                result.channelCount || 4,
+                "unorm8"
+            );
+
+            return this._createPreparedRasterTileInfo(result, tile, tiledImage);
         }
 
         _applyShaderConfigMutationRequest(request = {}, syncNavigator = true) {
