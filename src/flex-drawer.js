@@ -766,6 +766,8 @@
             if (this._suspendRenderingDepth > 0) {
                 this._suspendRenderingDepth--;
             }
+
+            // The function must not return when the depth drops back down to 0 to actually enable rendering.
             if (this._suspendRenderingDepth > 0) {
                 return;
             }
