@@ -793,36 +793,8 @@
         }
 
         /**
-         * Deprecated method, use `configureTiledImageShaderLayer()` instead.
-         *
-         * @deprecated
+         * TODO: Add docstring.
          */
-        configureTiledImage(tiledImage, shader) {
-            $.console.warn("OpenSeadragon.FlexDrawer.configureTiledImage() is deprecated. Use OpenSeadragon.FlexDrawer.configureTiledImageShaderLayer() instead.");
-            this.configureTiledImageShaderLayer(tiledImage, shader);
-        }
-
-        /**
-         * Deprecated method, use `configureCustomShaderLayers()` instead.
-         *
-         * @deprecated
-         */
-        overrideConfigureAll(shaders, shaderOrder = undefined, options = {}) {
-            $.console.warn("OpenSeadragon.FlexDrawer.overrideConfigureAll() is deprecated. Use OpenSeadragon.FlexDrawer.configureCustomShaderLayers() instead.");
-            this.configureCustomShaderLayers(shaders, shaderOrder, options);
-        }
-
-        /**
-         * Deprecated method, use `getCustomShaderLayerConfig()` instead.
-         *
-         * @deprecated
-         */
-        getOverriddenShaderConfig(key) {
-            $.console.warn("OpenSeadragon.FlexDrawer.getOverriddenShaderConfig() is deprecated. Use OpenSeadragon.FlexDrawer.getCustomShaderLayerConfig() instead.");
-            this.getCustomShaderLayerConfig(key);
-        }
-
-        // todo documment
         getPackCount(ti) {
             const world = this.viewer.world;
             if (!world) {
@@ -1188,7 +1160,13 @@
         }
 
         /**
+         * @typedef {Object} FlexTileData
+         */
+
+        /**
          * TODO: Add docstring.
+         *
+         * @returns {FlexTileData}
          */
         async createTileInfoFromSource({ data, type, tile, tiledImage }) {
             if (type === "undefined") {
@@ -1280,6 +1258,38 @@
             );
 
             return this._createPreparedRasterTileInfo(result, tile, tiledImage);
+        }
+
+        // DEPRECATED PUBLIC INSTANCE METHODS
+
+        /**
+         * Deprecated method, use `configureTiledImageShaderLayer()` instead.
+         *
+         * @deprecated
+         */
+        configureTiledImage(tiledImage, shader) {
+            $.console.warn("OpenSeadragon.FlexDrawer.configureTiledImage() is deprecated. Use OpenSeadragon.FlexDrawer.configureTiledImageShaderLayer() instead.");
+            this.configureTiledImageShaderLayer(tiledImage, shader);
+        }
+
+        /**
+         * Deprecated method, use `configureCustomShaderLayers()` instead.
+         *
+         * @deprecated
+         */
+        overrideConfigureAll(shaders, shaderOrder = undefined, options = {}) {
+            $.console.warn("OpenSeadragon.FlexDrawer.overrideConfigureAll() is deprecated. Use OpenSeadragon.FlexDrawer.configureCustomShaderLayers() instead.");
+            this.configureCustomShaderLayers(shaders, shaderOrder, options);
+        }
+
+        /**
+         * Deprecated method, use `getCustomShaderLayerConfig()` instead.
+         *
+         * @deprecated
+         */
+        getOverriddenShaderConfig(key) {
+            $.console.warn("OpenSeadragon.FlexDrawer.getOverriddenShaderConfig() is deprecated. Use OpenSeadragon.FlexDrawer.getCustomShaderLayerConfig() instead.");
+            this.getCustomShaderLayerConfig(key);
         }
 
         // PRIVATE INSTANCE METHODS
