@@ -312,7 +312,7 @@
          *
          * TODO: Return structured diagnostic data on invalid parameters.
          *
-         * @param {object} [params={}] Raw object containing module instance parameters.
+         * @param {object} [params={}] - Raw object containing module instance parameters.
          * @returns {Object<string, ShaderModuleInputPortDescriptor>} Input port declarations keyed by port name.
          */
         static inputs(params = {}) {
@@ -329,7 +329,7 @@
          *
          * TODO: Return structured diagnostic data on invalid parameters.
          *
-         * @param {object} [params={}] Raw object containing module instance parameters.
+         * @param {object} [params={}] - Raw object containing module instance parameters.
          * @returns {Object<string, ShaderModuleOutputPortDescriptor>} Output port declarations keyed by port name.
          */
         static outputs(params = {}) {
