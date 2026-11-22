@@ -308,12 +308,14 @@
          * Leave empty only for source, constant, or root modules with no graph inputs.
          *
          * ShaderConfigurator uses these declarations for generated documentation,
-         * schema output, and module palettes. Runtime graph analysis and graph building
-         * must use getInputDefinitions() on a configured module instance instead.
+         * schema output, and module palettes.
          *
-         * @returns {Object<string, ShaderModuleStaticInputPortDescriptor>} Input port declarations keyed by port name.
+         * TODO: Return structured diagnostic data on invalid parameters.
+         *
+         * @param {object} [params={}] Raw object containing module instance parameters.
+         * @returns {Object<string, ShaderModuleInputPortDescriptor>} Input port declarations keyed by port name.
          */
-        static inputs() {
+        static inputs(params = {}) {
             return {};
         }
 
@@ -323,15 +325,14 @@
          * Override: RECOMMENDED for normal value-producing modules.
          *
          * ShaderConfigurator uses these declarations for generated documentation,
-         * schema metadata, and module palettes. Because this static method cannot see
-         * node-local params, each output type is an array of possible value types.
+         * schema output, and module palettes.
          *
-         * Runtime graph analysis and graph building must use getOutputDefinitions()
-         * on a configured module instance instead.
+         * TODO: Return structured diagnostic data on invalid parameters.
          *
-         * @returns {Object<string, ShaderModuleStaticOutputPortDescriptor>} Output port declarations keyed by port name.
+         * @param {object} [params={}] Raw object containing module instance parameters.
+         * @returns {Object<string, ShaderModuleOutputPortDescriptor>} Output port declarations keyed by port name.
          */
-        static outputs() {
+        static outputs(params = {}) {
             return {};
         }
 
