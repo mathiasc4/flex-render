@@ -17,24 +17,6 @@
     ]);
 
     /**
-     * Input port declared by a ShaderModule.
-     *
-     * @typedef {object} ShaderModuleInputPortDescriptor
-     * @property {ShaderModuleValueType} type - Value type carried by the port.
-     * @property {boolean} [required=false] - Whether an input edge is required.
-     * @property {*} [default] - Optional default value or fallback descriptor.
-     * @property {string} [description] - Human-readable port description.
-     */
-
-    /**
-     * Output port declared by a ShaderModule.
-     *
-     * @typedef {object} ShaderModuleOutputPortDescriptor
-     * @property {ShaderModuleValueType} type - Value type carried by the port.
-     * @property {string} [description] - Human-readable port description.
-     */
-
-    /**
      * Documentation-only input port descriptor declared by static inputs().
      *
      * This descriptor is used by ShaderConfigurator for generated documentation,
@@ -64,6 +46,22 @@
      * @typedef {object} ShaderModuleStaticOutputPortDescriptor
      * @property {ShaderModuleValueType[]} type - Possible value types carried by the output port.
      * @property {string} [description] - Human-readable port description.
+     */
+
+    /**
+     * Input port declared by a ShaderModule.
+     *
+     * @typedef {object} ShaderModuleInputPortDescriptor
+     * @property {ShaderModuleValueType} type - Value type carried by the port.
+     * @property {string} [description] - Optional human-readable port description.
+     */
+
+    /**
+     * Output port declared by a ShaderModule.
+     *
+     * @typedef {object} ShaderModuleOutputPortDescriptor
+     * @property {ShaderModuleValueType} type - Value type carried by the port.
+     * @property {string} [description] - Optional human-readable port description.
      */
 
     /**
