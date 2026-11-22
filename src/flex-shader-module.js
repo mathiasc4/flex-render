@@ -375,7 +375,7 @@
          * @returns {Object<string, ShaderModuleInputPortDescriptor>} Input port declarations keyed by port name.
          */
         getInputDefinitions() {
-            return {};
+            return this.constructor.inputs(this.params);
         }
 
         /**
@@ -388,7 +388,7 @@
          * @returns {Object<string, ShaderModuleOutputPortDescriptor>} Output port declarations keyed by port name.
          */
         getOutputDefinitions() {
-            return {};
+            return this.constructor.outputs(this.params);
         }
 
         /**
