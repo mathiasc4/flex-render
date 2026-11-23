@@ -4,49 +4,124 @@
      * Read a non-negative integer module parameter.
      *
      * @private
-     * @param {ShaderModule} module - Module instance.
-     * @param {string} name - Parameter name.
+     * @param {*} raw
      * @param {number} defaultValue - Default value used when the parameter is absent.
      * @returns {number} Non-negative integer value.
-     * @throws {Error} Thrown when the parameter is present but invalid.
+     * @throws {Error} Thrown when `raw` cannot be parsed.
      */
-    function readNonNegativeIntegerParam(module, name, defaultValue) {
-        const raw = module.params[name];
-
+    function parseNonNegativeIntegerParam(raw, defaultValue) {
         if (raw === undefined || raw === null) {
             return defaultValue;
         }
 
         const value = Number.parseInt(raw, 10);
+
         if (!Number.isInteger(value) || value < 0 || String(value) !== String(raw).trim()) {
-            throw new Error(`${module.constructor.name}: params.${name} must be a non-negative integer.`);
+            throw new Error(`raw must be a non-negative integer.`);
         }
 
         return value;
+
+        //     const raw = module.params[name];
+        //
+        //     if (raw === undefined || raw === null) { // eslint-disable-line eqeqeq
+        //         return {
+        //             ok: true,
+        //             value: defaultValue
+        //         };
+        //     }
+        //
+        //     const value = Number.parseInt(raw, 10);
+        //     if (!Number.isInteger(value) || value < 0 || String(value) !== String(raw).trim()) {
+        //         context.error({
+        //             code: "invalid-integer-param",
+        //             message: `${module.constructor.name}: params.${name} must be a non-negative integer.`,
+        //             path: context.paramPath(name),
+        //             details: {
+        //                 paramName: name,
+        //                 value: raw
+        //             }
+        //         });
+        //
+        //         return {
+        //             ok: false,
+        //             value: defaultValue
+        //         };
+        //     }
+        //
+        //     return {
+        //         ok: true,
+        //         value
+        //     };
     }
 
     /**
-     * Read a one-to-four-element numeric channel index array.
+     * Parse a one-to-four-element numeric channel index array.
      *
      * @private
-     * @param {ShaderModule} module - Module instance.
-     * @returns {number[]} Channel index list.
-     * @throws {Error} Thrown when params.channelIndexes is invalid.
+     * @param {*} raw - Value to parse.
+     * @returns {Array<number>} Array of channel indexes.
+     * @throws {Error} Thrown when `raw` cannot be parsed.
      */
-    function readChannelIndexesParam(module) {
-        const raw = module.params.channelIndexes;
-
+    function parseChannelIndexesParam(raw) {
         if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) {
-            throw new Error(`${module.constructor.name}: params.channelIndexes must be an array with one to four non-negative integers.`);
+            throw new Error(`raw must be an array with one to four non-negative integers.`);
         }
 
-        return raw.map((entry, index) => {
-            const value = Number.parseInt(entry, 10);
-            if (!Number.isInteger(value) || value < 0 || String(value) !== String(entry).trim()) {
-                throw new Error(`${module.constructor.name}: params.channelIndexes[${index}] must be a non-negative integer.`);
+        return raw.map((value, index) => {
+            if (!Number.isInteger(value) || value < 0) {
+                throw new Error(`raw[${index}] must be a non-negative integer.`);
             }
+
             return value;
         });
+
+        // const raw = module.params.channelIndexes;
+        //
+        //     if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) {
+        //         context.error({
+        //             code: "invalid-channel-indexes-param",
+        //             message: `${module.constructor.name}: params.channelIndexes must be an array with one to four non-negative integers.`,
+        //             path: context.paramPath("channelIndexes"),
+        //             details: {
+        //                 value: raw
+        //             }
+        //         });
+        //
+        //         return {
+        //             ok: false,
+        //             value: [0]
+        //         };
+        //     }
+        //
+        //     const values = [];
+        //     let ok = true;
+        //
+        //     raw.forEach((entry, index) => {
+        //         const value = Number.parseInt(entry, 10);
+        //         if (!Number.isInteger(value) || value < 0 || String(value) !== String(entry).trim()) {
+        //             ok = false;
+        //
+        //             context.error({
+        //                 code: "invalid-channel-index-param",
+        //                 message: `${module.constructor.name}: params.channelIndexes[${index}] must be a non-negative integer.`,
+        //                 path: context.paramPath("channelIndexes", index),
+        //                 details: {
+        //                     index,
+        //                     value: entry
+        //                 }
+        //             });
+        //
+        //             return;
+        //         }
+        //
+        //         values.push(value);
+        //     });
+        //
+        //     return {
+        //         ok,
+        //         value: values.length ? values : [0]
+        //     };
     }
 
     /**
@@ -67,111 +142,10 @@
      *
      * @private
      * @param {number[]} channelIndexes - Channel indexes read by a module.
-     * @returns {number} Required channel count.
+     * @returns {number} Minimal channel count.
      */
-    function getRequiredChannelCount(channelIndexes) {
+    function getMinimalChannelCount(channelIndexes) {
         return channelIndexes.length ? Math.max(...channelIndexes) + 1 : 0;
-    }
-
-    /**
-     * Analyze a non-negative integer module parameter without throwing.
-     *
-     * @private
-     * @param {ShaderModuleAnalysisContext} context - Module analysis context.
-     * @param {ShaderModule} module - Module instance.
-     * @param {string} name - Parameter name.
-     * @param {number} defaultValue - Default value used when the parameter is absent.
-     * @returns {{ok: boolean, value: number}} Analysis result.
-     */
-    function analyzeNonNegativeIntegerParam(context, module, name, defaultValue) {
-        const raw = module.params[name];
-
-        if (raw === undefined || raw === null) { // eslint-disable-line eqeqeq
-            return {
-                ok: true,
-                value: defaultValue
-            };
-        }
-
-        const value = Number.parseInt(raw, 10);
-        if (!Number.isInteger(value) || value < 0 || String(value) !== String(raw).trim()) {
-            context.error({
-                code: "invalid-integer-param",
-                message: `${module.constructor.name}: params.${name} must be a non-negative integer.`,
-                path: context.paramPath(name),
-                details: {
-                    paramName: name,
-                    value: raw
-                }
-            });
-
-            return {
-                ok: false,
-                value: defaultValue
-            };
-        }
-
-        return {
-            ok: true,
-            value
-        };
-    }
-
-    /**
-     * Analyze params.channelIndexes without throwing.
-     *
-     * @private
-     * @param {ShaderModuleAnalysisContext} context - Module analysis context.
-     * @param {ShaderModule} module - Module instance.
-     * @returns {{ok: boolean, value: number[]}} Analysis result.
-     */
-    function analyzeChannelIndexesParam(context, module) {
-        const raw = module.params.channelIndexes;
-
-        if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) {
-            context.error({
-                code: "invalid-channel-indexes-param",
-                message: `${module.constructor.name}: params.channelIndexes must be an array with one to four non-negative integers.`,
-                path: context.paramPath("channelIndexes"),
-                details: {
-                    value: raw
-                }
-            });
-
-            return {
-                ok: false,
-                value: [0]
-            };
-        }
-
-        const values = [];
-        let ok = true;
-
-        raw.forEach((entry, index) => {
-            const value = Number.parseInt(entry, 10);
-            if (!Number.isInteger(value) || value < 0 || String(value) !== String(entry).trim()) {
-                ok = false;
-
-                context.error({
-                    code: "invalid-channel-index-param",
-                    message: `${module.constructor.name}: params.channelIndexes[${index}] must be a non-negative integer.`,
-                    path: context.paramPath("channelIndexes", index),
-                    details: {
-                        index,
-                        value: entry
-                    }
-                });
-
-                return;
-            }
-
-            values.push(value);
-        });
-
-        return {
-            ok,
-            value: values.length ? values : [0]
-        };
     }
 
     $.FlexRenderer.ShaderModuleRegistry.register(
@@ -196,27 +170,6 @@
                 return "Samples one to four numeric channels from one source slot through a screen-space fisheye lens and returns float, vec2, vec3, or vec4.";
             }
 
-            static sourceChannelParams() {
-                return {
-                    channelIndexes: {
-                        mode: "list",
-                        title: "Channel indexes",
-                        description: "Zero-based logical source channels sampled by this module.",
-                        minLength: 1,
-                        maxLength: 4
-                    }
-                };
-            }
-
-            static outputs() {
-                return {
-                    value: {
-                        type: ["float", "vec2", "vec3", "vec4"],
-                        description: "Sampled source value assembled from one to four configured channel indexes. The concrete output type is float, vec2, vec3, or vec4 depending on params.channelIndexes.length."
-                    }
-                };
-            }
-
             static docs() {
                 return {
                     summary: "Sample source channels through a screen-space fisheye lens",
@@ -231,32 +184,25 @@
                 };
             }
 
-            getSourceRequirements() {
-                const sourceIndex = readNonNegativeIntegerParam(this, "sourceIndex", 0);
-                const sampledChannels = uniqueSortedChannelIndexes(readChannelIndexesParam(this));
-                const requiredChannelCount = getRequiredChannelCount(sampledChannels);
-
-                return [{
-                    index: sourceIndex,
-                    sampledChannels,
-                    requiredChannelCount,
-                    acceptsChannelCount: () => true,
-                    description: `Source ${sourceIndex} sampled channels ${sampledChannels.join(" ")}. Requires at least ${requiredChannelCount} channels.`
-                }];
-            }
-
-            getOutputDefinitions() {
-                const count = readChannelIndexesParam(this).length;
-
+            static get paramSchemas() {
                 return {
-                    value: {
-                        type: count === 1 ? "float" : `vec${count}`,
-                        description: "Sampled source value assembled from the configured channel indexes."
-                    }
+                    channelIndexes: {
+                        title: "Channel Indexes",
+                        description: "Zero-based logical source channels sampled by this module.",
+                        type: "array",
+                        items: {
+                            type: "integer",
+                            minimum: 0,
+                            default: 0,
+                        },
+                        minItems: 1,
+                        maxItems: 4,
+                        default: [0],
+                    },
                 };
             }
 
-            static get defaultControls() {
+            static get controlConfigSchemas() {
                 return {
                     radiusPx: {
                         default: {
@@ -321,31 +267,29 @@
                 };
             }
 
-            analyze(context) {
-                const sourceIndexResult = analyzeNonNegativeIntegerParam(context, this, "sourceIndex", 0);
-                const channelIndexesResult = analyzeChannelIndexesParam(context, this);
-                const channelIndexes = channelIndexesResult.value;
-                const sampledChannels = uniqueSortedChannelIndexes(channelIndexes);
-                const requiredChannelCount = getRequiredChannelCount(sampledChannels);
-                const outputType = channelIndexes.length === 1 ? "float" : `vec${channelIndexes.length}`;
+            static resolveOutputPorts(params = {}) {
+                const count = parseChannelIndexesParam(params.channelIndexes).length;
 
                 return {
-                    inputDefinitions: {},
-                    outputDefinitions: {
-                        value: {
-                            type: outputType,
-                            description: "Sampled source value assembled from the configured channel indexes."
-                        }
-                    },
-                    controlDefinitions: this.getControlDefinitions(),
-                    sourceRequirements: sourceIndexResult.ok && channelIndexesResult.ok ? [{
-                        index: sourceIndexResult.value,
-                        sampledChannels,
-                        requiredChannelCount,
-                        acceptsChannelCount: () => true,
-                        description: `Source ${sourceIndexResult.value} sampled channels ${sampledChannels}. Requires at least ${requiredChannelCount} channels.`
-                    }] : []
+                    value: {
+                        type: count === 1 ? "float" : `vec${count}`,
+                        description: "Sampled source value assembled from the configured channel indexes."
+                    }
                 };
+            }
+
+            static resolveSourceRequirements(params = {}) {
+                const sourceIndex = parseNonNegativeIntegerParam(params.sourceIndex, 0);
+                const sampledChannels = uniqueSortedChannelIndexes(parseChannelIndexesParam(params.channelIndexes));
+                const minimalChannelCount = getMinimalChannelCount(sampledChannels);
+
+                return [{
+                    index: sourceIndex,
+                    sampledChannels,
+                    requiredChannelCount: minimalChannelCount,
+                    acceptsChannelCount: (x) => x >= minimalChannelCount,
+                    description: `Source ${sourceIndex} sampled channels ${sampledChannels.join(", ")}. Requires at least ${minimalChannelCount} channels.`
+                }];
             }
 
             getFragmentShaderDefinition() {
@@ -408,19 +352,22 @@ float ${this.uid}_ring(
             }
 
             compile(context) {
-                const sourceIndex = readNonNegativeIntegerParam(this, "sourceIndex", 0);
-                const channelIndexes = readChannelIndexesParam(this);
-                const type = this.getOutputDefinitions().value.type;
-                const value = context.output("value", type);
+                const params = this.params;
+
+                const sourceIndex = parseNonNegativeIntegerParam(params.sourceIndex, 0);
+                const channelIndexes = parseChannelIndexesParam(params.channelIndexes);
+
+                const outputType = this.getOutputPorts().value.type;
+                const value = context.output("value", outputType);
 
                 const sourceDimensions = context.getSourceDimensions(sourceIndex);
 
-                const radiusPx = this.control("radiusPx").sample();
-                const zoomAmount = this.control("zoom").sample();
-                const featherPx = this.control("featherPx").sample();
-                const falloffPower = this.control("falloffPower").sample();
+                const radiusPx = this.getControl("radiusPx").sample();
+                const zoomAmount = this.getControl("zoom").sample();
+                const featherPx = this.getControl("featherPx").sample();
+                const falloffPower = this.getControl("falloffPower").sample();
 
-                const buttonMask = this.control("buttonMask").sample();
+                const buttonMask = this.getControl("buttonMask").sample();
 
                 const statements = `
     vec2 pointPx = gl_FragCoord.xy;
@@ -434,7 +381,7 @@ float ${this.uid}_ring(
     int activeButtons = fr_interaction_active_buttons();
     int requiredButtonMask = ${buttonMask};
 
-    ${type} ${value};
+    ${outputType} ${value};
 
     // 0 = any button, but some button. -1 = hover, no button required at all.
     bool buttonMatches = requiredButtonMask < 0 ?
@@ -477,7 +424,7 @@ float ${this.uid}_ring(
                     statements: statements,
                     outputs: {
                         value: {
-                            type,
+                            type: outputType,
                             expr: value
                         }
                     }
