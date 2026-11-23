@@ -3,7 +3,7 @@
     /**
      * Value type supported by the ShaderModule graph validator.
      *
-     * @typedef {"void"|"bool"|"int"|"float"|"vec2"|"vec3"|"vec4"} ShaderModuleValueType
+     * @typedef {"bool" | "int" | "float" | "vec2" | "vec3" | "vec4"} PortValueType
      */
 
     const VALID_TYPES = new Set([
@@ -17,6 +17,110 @@
     ]);
 
     /**
+     * @typedef {object} BooleanParamSchema
+     * @property {string} [title] - Optional title for this parameter.
+     * @property {string} [description] - Optional description for this parameter.
+     * @property {"boolean"} type - Value type of this parameter.
+     * @property {boolean} [default] - Optional default value for this parameter. Must be valid against the schema.
+     */
+
+    /**
+     * @typedef {object} IntegerParamSchema
+     * @property {string} [title] - Optional title for this parameter.
+     * @property {string} [description] - Optional description for this parameter.
+     * @property {"integer"} type - Value type of this parameter.
+     * @property {number} [minimum] - Optional minimum value for this parameter. Must be an integer.
+     * @property {number} [maximum] - Optional maximum value for this parameter. Must be an integer.
+     * @property {number} [default] - Optional default value for this parameter. Must be an integer. Must be valid against the schema.
+     */
+
+    /**
+     * @typedef {object} NumericParamSchema
+     * @property {string} [title] - Optional title for this parameter.
+     * @property {string} [description] - Optional description for this parameter.
+     * @property {"number"} type - Value type of this parameter.
+     * @property {number} [minimum] - Optional minimum value for this parameter.
+     * @property {number} [maximum] - Optional maximum value for this parameter.
+     * @property {number} [default] - Optional default value for this parameter. Must be valid against the schema.
+     */
+
+    /**
+     * @typedef {object} StringParamSchema
+     * @property {string} [title] - Optional title for this parameter.
+     * @property {string} [description] - Optional description for this parameter.
+     * @property {"string"} type - Value type of this parameter.
+     * @property {number} [minLength] - Optional minimum string length for this parameter. Must be an integer.
+     * @property {number} [maxLength] - Optional maximum string length for this parameter. Must be an integer.
+     * @property {string} [default] - Optional default value for this parameter. Must be valid against the schema.
+     */
+
+    /**
+     * @typedef {BooleanParamSchema | IntegerParamSchema | NumericParamSchema | StringParamSchema} ArrayParamItemSchema
+     */
+
+    /**
+     * @typedef {object} ArrayParamSchema
+     * @property {string} [title] - Optional title for this parameter.
+     * @property {string} [description] - Optional description for this parameter.
+     * @property {"array"} type - Value type of this parameter.
+     * @property {ArrayParamItemSchema} items - Schema for the array items for this parameter.
+     * @property {number} [minItems] - Optional minimum array item count for this parameter. Must be an integer.
+     * @property {number} [maxItems] - Optional maximum array item count for this parameter. Must be an integer.
+     * @property {Array<*>} [default] - Optional default value for this parameter. Must be valid against the schema.
+     */
+
+    /**
+     * @typedef {BooleanParamSchema | IntegerParamSchema | NumericParamSchema | StringParamSchema | ArrayParamSchema} ParamSchema
+     */
+
+    /**
+     * @typedef {object} ControlConfigSchema
+     */
+
+    /**
+     * Input port declared by a ShaderModule.
+     *
+     * @typedef {object} InputPort
+     * @property {PortValueType} type - Value type carried by the port.
+     * @property {string} [description] - Optional human-readable port description.
+     */
+
+    /**
+     * Output port declared by a ShaderModule.
+     *
+     * @typedef {object} OutputPort
+     * @property {PortValueType} type - Value type carried by the port.
+     * @property {string} [description] - Optional human-readable port description.
+     */
+
+    /**
+     * Source requirement declared by a ShaderModule.
+     *
+     * @typedef {object} SourceRequirement
+     * @property {number} index - Source slot index in the owning ShaderLayer.
+     * @property {number[]} [sampledChannels] - Zero-based logical channel indexes sampled from the source.
+     * @property {number} [requiredChannelCount=0] - Minimum logical channel count required by sampledChannels.
+     * @property {function(number): boolean} acceptsChannelCount - Predicate that accepts compatible source channel counts.
+     * @property {string} description - Human-readable source requirement description.
+     */
+
+    /**
+     * Compiled output emitted by ShaderModule#compile.
+     *
+     * @typedef {object} ShaderModuleCompiledOutput
+     * @property {PortValueType} type - Compiled output value type.
+     * @property {string} expr - Expression (GLSL) which resolves to the output value.
+     */
+
+    /**
+     * Result returned by ShaderModule#compile.
+     *
+     * @typedef {object} ShaderModuleCompileResult
+     * @property {string} statements - Statements (GLSL) emitted into the generated function body.
+     * @property {Object<string, ShaderModuleCompiledOutput>} outputs - Compiled outputs keyed by port name.
+     */
+
+    /**
      * Documentation-only input port descriptor declared by static inputs().
      *
      * This descriptor is used by ShaderConfigurator for generated documentation,
@@ -27,7 +131,7 @@
      * on a configured module instance instead.
      *
      * @typedef {object} ShaderModuleStaticInputPortDescriptor
-     * @property {ShaderModuleValueType[]} type - Possible value types carried by the output port.
+     * @property {PortValueType[]} type - Possible value types carried by the output port.
      * @property {boolean} [required=false] - Whether an input edge is required.
      * @property {*} [default] - Optional default value or fallback descriptor.
      * @property {string} [description] - Human-readable port description.
@@ -44,51 +148,8 @@
      * on a configured module instance instead.
      *
      * @typedef {object} ShaderModuleStaticOutputPortDescriptor
-     * @property {ShaderModuleValueType[]} type - Possible value types carried by the output port.
+     * @property {PortValueType[]} type - Possible value types carried by the output port.
      * @property {string} [description] - Human-readable port description.
-     */
-
-    /**
-     * Input port declared by a ShaderModule.
-     *
-     * @typedef {object} ShaderModuleInputPortDescriptor
-     * @property {ShaderModuleValueType} type - Value type carried by the port.
-     * @property {string} [description] - Optional human-readable port description.
-     */
-
-    /**
-     * Output port declared by a ShaderModule.
-     *
-     * @typedef {object} ShaderModuleOutputPortDescriptor
-     * @property {ShaderModuleValueType} type - Value type carried by the port.
-     * @property {string} [description] - Optional human-readable port description.
-     */
-
-    /**
-     * Source requirement declared by a ShaderModule.
-     *
-     * @typedef {object} ShaderModuleSourceRequirement
-     * @property {number} index - Source slot index in the owning ShaderLayer.
-     * @property {number[]} [sampledChannels] - Zero-based logical channel indexes sampled from the source.
-     * @property {number} [requiredChannelCount=0] - Minimum logical channel count required by sampledChannels.
-     * @property {function(number): boolean} acceptsChannelCount - Predicate that accepts compatible source channel counts.
-     * @property {string} description - Human-readable source requirement description.
-     */
-
-    /**
-     * Compiled output emitted by ShaderModule#compile.
-     *
-     * @typedef {object} ShaderModuleCompiledOutput
-     * @property {ShaderModuleValueType} type - Compiled value type.
-     * @property {string} expr - Expression or variable name for the output.
-     */
-
-    /**
-     * Result returned by ShaderModule#compile.
-     *
-     * @typedef {object} ShaderModuleCompileResult
-     * @property {string} statements - Statements emitted into the generated function body.
-     * @property {Object<string, ShaderModuleCompiledOutput>} outputs - Compiled outputs keyed by port name.
      */
 
     /**
@@ -121,20 +182,10 @@
      * @property {string[]} partial.order - Best-effort topological order for reachable nodes.
      * @property {string[]} partial.reachableNodeIds - Node ids reachable from graph.output.
      * @property {string[]} partial.unreachableNodeIds - Node ids ignored because they are not reachable from graph.output.
-     * @property {Object<string, object|boolean>} partial.controlDefinitions - JSON-compatible flattened control descriptors collected from reachable nodes.
+     * @property {Object<string, object|boolean>} partial.controlConfigSchemas - JSON-compatible flattened control descriptors collected from reachable nodes.
      * @property {Object<string, ShaderModuleGraphControlRef>} partial.controlMap - Flattened control ownership map for reachable nodes.
      * @property {Object[]} partial.sourceDefinitions - JSON-compatible merged source descriptors collected from reachable nodes.
      * @property {?ShaderModuleGraphOutputRef} partial.outputRef - Parsed graph output reference, when valid.
-     */
-
-    /**
-     * Analysis result returned by ShaderModule#analyze(...).
-     *
-     * @typedef {object} ShaderModuleAnalysisResult
-     * @property {Object<string, ShaderModuleInputPortDescriptor>} inputDefinitions - Input port declarations.
-     * @property {Object<string, ShaderModuleOutputPortDescriptor>} outputDefinitions - Output port declarations.
-     * @property {Object<string, object|boolean>} controlDefinitions - Module-local control declarations.
-     * @property {ShaderModuleSourceRequirement[]} sourceRequirements - Source requirements introduced by the module.
      */
 
     /**
@@ -151,8 +202,9 @@
      * @property {string} uid - Stable GLSL-safe module uid.
      * @property {ShaderLayer} owner - Owning ShaderLayer.
      * @property {object} config - Raw graph node config.
-     * @property {object} [config.params] - Node-local parameter values. ShaderModuleGraphAnalyzer reports malformed values; runtime building remains permissive.
-     * @property {Object<string, string>} [config.inputs] - Input references keyed by input port name. ShaderModuleGraphAnalyzer reports malformed values and unknown keys; runtime building remains permissive.
+     * @property {object} [config.params] - Instance-level parameter values. ShaderModuleGraphAnalyzer reports malformed values; runtime building remains permissive.
+     * @property {object} [config.controls] - Instance-level control configs.
+     * @property {object} [config.inputs] - Instance-level input references. ShaderModuleGraphAnalyzer reports malformed values and unknown keys; runtime building remains permissive.
      */
 
     /**
@@ -180,7 +232,6 @@
      * Optional overrides:
      * - name()
      * - description()
-     * - defaultControls
      * - getSourceRequirements()
      * - getFragmentShaderDefinition()
      *
@@ -226,20 +277,6 @@
              * @type {object}
              */
             this.config = options.config || {};
-
-            /**
-             * Node-local parameter values.
-             *
-             * @type {object}
-             */
-            this.params = this.config.params || {};
-
-            /**
-             * Input edge references keyed by input port name.
-             *
-             * @type {Object<string, string>}
-             */
-            this.inputRefs = this.config.inputs || {};
         }
 
         /**
@@ -302,37 +339,42 @@
         }
 
         /**
-         * Typed input port declarations.
+         * Schemas describing the expected shapes of the parameters provided in the configuration.
          *
-         * Override: RECOMMENDED for modules that consume values from other nodes.
-         * Leave empty only for source, constant, or root modules with no graph inputs.
-         *
-         * ShaderConfigurator uses these declarations for generated documentation,
-         * schema output, and module palettes.
-         *
-         * TODO: Return structured diagnostic data on invalid parameters.
-         *
-         * @param {object} [params={}] - Raw object containing module instance parameters.
-         * @returns {Object<string, ShaderModuleInputPortDescriptor>} Input port declarations keyed by port name.
+         * @returns {Object<string, ParamSchema>} Parameter schemas keyed by parameter name.
          */
-        static inputs(params = {}) {
+        static get paramSchemas() {
             return {};
         }
 
         /**
-         * Documentation-only output port declarations.
+         * Default parameter values parsed from the output of `parameterSchemas()`.
          *
-         * Override: RECOMMENDED for normal value-producing modules.
+         * Does not validate the default values against the schemas.
          *
-         * ShaderConfigurator uses these declarations for generated documentation,
-         * schema output, and module palettes.
+         * TODO: Cache somehow?
          *
-         * TODO: Return structured diagnostic data on invalid parameters.
-         *
-         * @param {object} [params={}] - Raw object containing module instance parameters.
-         * @returns {Object<string, ShaderModuleOutputPortDescriptor>} Output port declarations keyed by port name.
+         * @returns {Object<string, *>} Default parameter values keyed by parameter name.
          */
-        static outputs(params = {}) {
+        static defaultParams() {
+            const paramSchemas = this.paramSchemas;
+
+            const defaultParams = {};
+
+            for (const paramName of Object.keys(paramSchemas)) {
+                const paramSchema = paramSchemas[paramName];
+                defaultParams[paramName] = $.FlexRenderer.cloneJsonValue(paramSchema.default);
+            }
+
+            return defaultParams;
+        }
+
+        /**
+         * Schemas describing the expected shapes of the control configurations provided in the configuration.
+         *
+         * @returns {Object<string, ControlConfigSchema | false>} Control configuration schemas keyed by control name.
+         */
+        static get controlConfigSchemas() {
             return {};
         }
 
@@ -345,90 +387,93 @@
          * uniforms. ShaderModuleGraphAnalyzer and ShaderModuleGraphBuilder flatten these
          * controls onto the owning ModularShaderLayer using deterministic names.
          *
-         * @type {Object<string, object|boolean>}
+         * @type {Object<string, object>}
          */
-        static get defaultControls() {
+        static defaultControlConfigs() {
+            const controlConfigSchemas = this.controlConfigSchemas;
+
+            const defaultControlConfigs = {};
+
+            for (const controlName of Object.keys(controlConfigSchemas)) {
+                const controlConfigSchema = controlConfigSchemas[controlName];
+
+                if (controlConfigSchema === false) {
+                    continue;
+                }
+
+                defaultControlConfigs[controlName] = $.FlexRenderer.cloneJsonValue(controlConfigSchema.default);
+            }
+
+            return defaultControlConfigs;
+        }
+
+        /**
+         * Resolves input port declarations based on supplied parameters.
+         *
+         * Override REQUIRED for modules that consume values from other modules.
+         *
+         * ShaderConfigurator uses these declarations for generated documentation,
+         * schema output, and module palettes.
+         *
+         * TODO: Return structured diagnostic data on invalid parameters.
+         *
+         * @param {object} [params={}] - Raw object containing module instance parameters.
+         * @returns {Object<string, InputPort>} Input port declarations keyed by port name.
+         */
+        static resolveInputPorts(params = {}) {
             return {};
         }
 
         /**
-         * Instance-level UI control definitions.
+         * Resolves output port declarations based on supplied parameters.
          *
-         * Override: OPTIONAL.
+         * Override REQUIRED for modules that produce values for other modules.
          *
-         * Prefer defaultControls for fixed control sets. Override this only when the
-         * available controls depend on this node instance's params.
+         * ShaderConfigurator uses these declarations for generated documentation,
+         * schema output, and module palettes.
          *
-         * @returns {Object<string, object|boolean>} Module-local control definitions.
+         * TODO: Return structured diagnostic data on invalid parameters.
+         *
+         * @param {object} [params={}] - Raw object containing module instance parameters.
+         * @returns {Object<string, OutputPort>} Output port declarations keyed by port name.
          */
-        getControlDefinitions() {
-            return $.extend(true, {}, this.constructor.defaultControls);
+        static resolveOutputPorts(params = {}) {
+            return {};
         }
 
         /**
-         * Instance-level input port declarations.
-         *
-         * Override when this module consumes graph inputs. This is the runtime/analyzer
-         * source of truth for configured module instances. Do not rely on static inputs()
-         * here when the input shape may depend on node params.
-         *
-         * @returns {Object<string, ShaderModuleInputPortDescriptor>} Input port declarations keyed by port name.
+         * @param {object} [params={}] - Raw object containing module instance parameters.
+         * @returns {Array<SourceRequirement>} Array of source requirements.
          */
-        getInputDefinitions() {
-            return this.constructor.inputs(this.params);
-        }
-
-        /**
-         * Instance-level output port declarations.
-         *
-         * Override for value-producing modules. This is the runtime/analyzer source of
-         * truth for configured module instances. The returned type must be one concrete
-         * ShaderModuleValueType string, not the array used by static outputs().
-         *
-         * @returns {Object<string, ShaderModuleOutputPortDescriptor>} Output port declarations keyed by port name.
-         */
-        getOutputDefinitions() {
-            return this.constructor.outputs(this.params);
-        }
-
-        /**
-         * Return source requirements introduced by this module.
-         *
-         * Override: OPTIONAL.
-         *
-         * Override this when the module samples one or more source textures from the
-         * owning ShaderLayer. ModularShaderLayer aggregates these requirements into its
-         * dynamic source definitions before source/channel setup.
-         *
-         * @returns {ShaderModuleSourceRequirement[]} Source requirements introduced by this module.
-         */
-        getSourceRequirements() {
+        static resolveSourceRequirements(params = {}) {
             return [];
         }
 
         /**
-         * Analyze this module instance without compiling GLSL.
+         * Raw parameter values.
          *
-         * The default implementation derives analysis metadata from the existing module
-         * declaration hooks. Modules with parameter-dependent outputs or source
-         * requirements should override this method and report parameter diagnostics
-         * through the supplied context instead of throwing.
-         *
-         * This method participates in the editor-facing analyzer path. That path is
-         * intentionally stricter than runtime building: it reports malformed node
-         * params/inputs and unknown input keys as diagnostics. Runtime building remains
-         * more permissive and only follows declared input ports on reachable nodes.
-         *
-         * @param {ShaderModuleAnalysisContext} context - Per-node analysis context.
-         * @returns {ShaderModuleAnalysisResult} Non-throwing module analysis data.
+         * @returns {object}
          */
-        analyze(context) { // eslint-disable-line no-unused-vars
-            return {
-                inputDefinitions: this.getInputDefinitions(),
-                outputDefinitions: this.getOutputDefinitions(),
-                controlDefinitions: this.getControlDefinitions(),
-                sourceRequirements: this.getSourceRequirements()
-            };
+        get params() {
+            return this.config.params || {};
+        }
+
+        /**
+         * Raw control configs.
+         *
+         * @returns {object}
+         */
+        get controlConfigs() {
+            return this.config.controls || {};
+        }
+
+        /**
+         * Raw input edge references.
+         *
+         * @returns {object}
+         */
+        get inputRefs() {
+            return this.config.inputs || {};
         }
 
         /**
@@ -447,21 +492,6 @@
         }
 
         /**
-         * Return caller-provided params for a module-local control.
-         *
-         * Override: OPTIONAL.
-         *
-         * The default implementation reads this.params[localName]. Override only when a
-         * module maps a local control to a differently named or derived config value.
-         *
-         * @param {string} localName - Module-local control name.
-         * @returns {*} Caller-provided control configuration value.
-         */
-        getControlParam(localName) {
-            return this.params[localName];
-        }
-
-        /**
          * Return an instantiated UI control from the owning ShaderLayer.
          *
          * Override: INFRASTRUCTURE. Do not override in normal modules.
@@ -472,8 +502,45 @@
          * @param {string} localName - Module-local control name.
          * @returns {*} Instantiated UI control owned by the parent ShaderLayer.
          */
-        control(localName) {
+        getControl(localName) {
             return this.owner[this.getControlName(localName)];
+        }
+
+        /**
+         * Instance-level input port declarations.
+         *
+         * Convenience method. Do not override.
+         *
+         * @returns {Object<string, InputPort>} Input port declarations keyed by port name.
+         */
+        getInputPorts() {
+            return this.constructor.resolveInputPorts(this.params);
+        }
+
+        /**
+         * Instance-level output port declarations.
+         *
+         * Convenience method. Do not override.
+         *
+         * @returns {Object<string, OutputPort>} Output port declarations keyed by port name.
+         */
+        getOutputPorts() {
+            return this.constructor.resolveOutputPorts(this.params);
+        }
+
+        /**
+         * Return source requirements introduced by this module.
+         *
+         * Override: OPTIONAL.
+         *
+         * Override this when the module samples one or more source textures from the
+         * owning ShaderLayer. ModularShaderLayer aggregates these requirements into its
+         * dynamic source definitions before source/channel setup.
+         *
+         * @returns {Array<SourceRequirement>} Source requirements introduced by this module.
+         */
+        getSourceRequirements() {
+            return this.constructor.resolveSourceRequirements(this.params);
         }
 
         /**
@@ -584,7 +651,7 @@
          * Return a stable GLSL variable name for one output port.
          *
          * @param {string} name - Output port name.
-         * @param {ShaderModuleValueType} type - Output type.
+         * @param {PortValueType} type - Output type.
          * @returns {string} Stable GLSL-safe variable name.
          * @throws {Error} Thrown when type is not supported by the graph validator.
          */
@@ -678,112 +745,112 @@
      *
      * @private
      */
-    class ShaderModuleAnalysisContext {
-        /**
-         * Create a module analysis context.
-         *
-         * @param {object} state - Analyzer-local graph state.
-         * @param {ShaderModule} node - Module node being analyzed.
-         * @param {ShaderModuleGraphDiagnostic[]} diagnostics - Shared diagnostic target array.
-         */
-        constructor(state, node, diagnostics) {
-            /**
-             * Analyzer-local graph state.
-             *
-             * @private
-             * @type {object}
-             */
-            this.state = state;
-
-            /**
-             * Owner used for this analysis pass.
-             *
-             * @type {ShaderLayer|object}
-             */
-            this.owner = state.owner;
-
-            /**
-             * Draft graph config being analyzed.
-             *
-             * @type {ShaderModuleGraphConfig}
-             */
-            this.config = state.config;
-
-            /**
-             * Module node being analyzed.
-             *
-             * @type {ShaderModule}
-             */
-            this.node = node;
-
-            /**
-             * Shared diagnostic target array.
-             *
-             * @private
-             * @type {ShaderModuleGraphDiagnostic[]}
-             */
-            this.diagnostics = diagnostics;
-        }
-
-        /**
-         * Return a path below this graph node.
-         *
-         * @param {...(string|number)} parts - Additional path parts.
-         * @returns {Array<string|number>} JSON-style path.
-         */
-        path(...parts) {
-            return ["nodes", this.node.id].concat(parts);
-        }
-
-        /**
-         * Return a path below this graph node's params object.
-         *
-         * @param {...(string|number)} parts - Additional path parts.
-         * @returns {Array<string|number>} JSON-style path.
-         */
-        paramPath(...parts) {
-            return this.path("params", ...parts);
-        }
-
-        /**
-         * Add a diagnostic for this module.
-         *
-         * @param {object} diagnostic - Diagnostic fields.
-         * @returns {ShaderModuleGraphDiagnostic} Added diagnostic.
-         */
-        diagnostic(diagnostic) {
-            return addGraphDiagnostic(this.diagnostics, {
-                nodeId: this.node.id,
-                ...diagnostic
-            });
-        }
-
-        /**
-         * Add an error diagnostic for this module.
-         *
-         * @param {object} diagnostic - Diagnostic fields.
-         * @returns {ShaderModuleGraphDiagnostic} Added diagnostic.
-         */
-        error(diagnostic) {
-            return this.diagnostic({
-                severity: "error",
-                ...diagnostic
-            });
-        }
-
-        /**
-         * Add a warning diagnostic for this module.
-         *
-         * @param {object} diagnostic - Diagnostic fields.
-         * @returns {ShaderModuleGraphDiagnostic} Added diagnostic.
-         */
-        warning(diagnostic) {
-            return this.diagnostic({
-                severity: "warning",
-                ...diagnostic
-            });
-        }
-    }
+    // class ShaderModuleAnalysisContext {
+    //     /**
+    //      * Create a module analysis context.
+    //      *
+    //      * @param {object} state - Analyzer-local graph state.
+    //      * @param {ShaderModule} node - Module node being analyzed.
+    //      * @param {ShaderModuleGraphDiagnostic[]} diagnostics - Shared diagnostic target array.
+    //      */
+    //     constructor(state, node, diagnostics) {
+    //         /**
+    //          * Analyzer-local graph state.
+    //          *
+    //          * @private
+    //          * @type {object}
+    //          */
+    //         this.state = state;
+    //
+    //         /**
+    //          * Owner used for this analysis pass.
+    //          *
+    //          * @type {ShaderLayer|object}
+    //          */
+    //         this.owner = state.owner;
+    //
+    //         /**
+    //          * Draft graph config being analyzed.
+    //          *
+    //          * @type {ShaderModuleGraphConfig}
+    //          */
+    //         this.config = state.config;
+    //
+    //         /**
+    //          * Module node being analyzed.
+    //          *
+    //          * @type {ShaderModule}
+    //          */
+    //         this.node = node;
+    //
+    //         /**
+    //          * Shared diagnostic target array.
+    //          *
+    //          * @private
+    //          * @type {ShaderModuleGraphDiagnostic[]}
+    //          */
+    //         this.diagnostics = diagnostics;
+    //     }
+    //
+    //     /**
+    //      * Return a path below this graph node.
+    //      *
+    //      * @param {...(string|number)} parts - Additional path parts.
+    //      * @returns {Array<string|number>} JSON-style path.
+    //      */
+    //     path(...parts) {
+    //         return ["nodes", this.node.id].concat(parts);
+    //     }
+    //
+    //     /**
+    //      * Return a path below this graph node's params object.
+    //      *
+    //      * @param {...(string|number)} parts - Additional path parts.
+    //      * @returns {Array<string|number>} JSON-style path.
+    //      */
+    //     paramPath(...parts) {
+    //         return this.path("params", ...parts);
+    //     }
+    //
+    //     /**
+    //      * Add a diagnostic for this module.
+    //      *
+    //      * @param {object} diagnostic - Diagnostic fields.
+    //      * @returns {ShaderModuleGraphDiagnostic} Added diagnostic.
+    //      */
+    //     diagnostic(diagnostic) {
+    //         return addGraphDiagnostic(this.diagnostics, {
+    //             nodeId: this.node.id,
+    //             ...diagnostic
+    //         });
+    //     }
+    //
+    //     /**
+    //      * Add an error diagnostic for this module.
+    //      *
+    //      * @param {object} diagnostic - Diagnostic fields.
+    //      * @returns {ShaderModuleGraphDiagnostic} Added diagnostic.
+    //      */
+    //     error(diagnostic) {
+    //         return this.diagnostic({
+    //             severity: "error",
+    //             ...diagnostic
+    //         });
+    //     }
+    //
+    //     /**
+    //      * Add a warning diagnostic for this module.
+    //      *
+    //      * @param {object} diagnostic - Diagnostic fields.
+    //      * @returns {ShaderModuleGraphDiagnostic} Added diagnostic.
+    //      */
+    //     warning(diagnostic) {
+    //         return this.diagnostic({
+    //             severity: "warning",
+    //             ...diagnostic
+    //         });
+    //     }
+    // }
 
     /**
      * Parsed node output reference.
@@ -801,7 +868,7 @@
      * ShaderModule#params. Concrete modules may use this object for two kinds of values:
      *
      * - static compile-time parameters, such as sourceIndex, channelIndex, channelIndexes, or mode names;
-     * - initial values for module-local UI controls declared through ShaderModule.defaultControls, such as threshold or color.
+     * - initial values for module-local UI controls declared through ShaderModule.defaultControlConfigs, such as threshold or color.
      *
      * Values should be JSON-compatible because graph configs are intended to be
      * stored, exported, edited, and reloaded.
@@ -898,7 +965,7 @@
      * @property {string[]} order - Topologically sorted reachable node ids.
      * @property {Object<string, ShaderModuleGraphControlRef>} controlMap - Flattened control ownership map.
      * @property {Object<string, object|boolean>} controlDefinitions - Flattened control definitions.
-     * @property {ShaderModuleSourceRequirement[]} sourceDefinitions - Merged source definitions.
+     * @property {SourceRequirement[]} sourceDefinitions - Merged source definitions.
      */
 
     /**
@@ -907,7 +974,7 @@
      * @typedef {object} ShaderModuleGraphCompileResult
      * @property {string} definitions - GLSL definitions emitted outside the generated graph function.
      * @property {string} functionName - GLSL-safe name of the generated graph function.
-     * @property {ShaderModuleValueType} returnType - Value type returned by the generated graph function.
+     * @property {PortValueType} returnType - Value type returned by the generated graph function.
      * @property {string} execution - Statements and final return statement emitted into the generated graph function.
      */
 
@@ -931,10 +998,10 @@
      * separately through sampledChannels and requiredChannelCount.
      *
      * @private
-     * @param {ShaderModuleSourceRequirement|undefined} current - Existing aggregate requirement.
-     * @param {ShaderModuleSourceRequirement} incoming - Incoming module requirement.
+     * @param {SourceRequirement|undefined} current - Existing aggregate requirement.
+     * @param {SourceRequirement} incoming - Incoming module requirement.
      * @param {number} index - Normalized source slot index.
-     * @returns {ShaderModuleSourceRequirement} Merged source requirement.
+     * @returns {SourceRequirement} Merged source requirement.
      */
     function mergeSourceRequirement(current, incoming, index) {
         const currentChannels = current && Array.isArray(current.sampledChannels) ?
@@ -1118,8 +1185,8 @@
         return {
             id: nodeId,
             type: typeof config.type === "string" ? config.type : "",
-            inputs: isGraphObject(config.inputs) ?
-                cloneJsonCompatibleForAnalysis(config.inputs) || {} : {},
+            inputs: isGraphObject(config.resolveInputPorts) ?
+                cloneJsonCompatibleForAnalysis(config.resolveInputPorts) || {} : {},
             params: isGraphObject(config.params) ?
                 cloneJsonCompatibleForAnalysis(config.params) || {} : {}
         };
@@ -1150,7 +1217,7 @@
      * Runtime-only predicates such as acceptsChannelCount are intentionally omitted.
      *
      * @private
-     * @param {ShaderModuleSourceRequirement} source - Source requirement or definition.
+     * @param {SourceRequirement} source - Source requirement or definition.
      * @returns {object} JSON-compatible source descriptor.
      */
     function createSourceDescriptorForAnalysis(source) {
@@ -1183,7 +1250,7 @@
             out[nodeId] = {
                 inputDefinitions: cloneJsonCompatibleForAnalysis(analysis.inputDefinitions || {}) || {},
                 outputDefinitions: cloneJsonCompatibleForAnalysis(analysis.outputDefinitions || {}) || {},
-                controlDefinitions: cloneJsonCompatibleForAnalysis(analysis.controlDefinitions || {}) || {},
+                controlConfigSchemas: cloneJsonCompatibleForAnalysis(analysis.controlConfigSchemas || {}) || {},
                 sourceRequirements: Array.isArray(analysis.sourceRequirements) ?
                     analysis.sourceRequirements.map(createSourceDescriptorForAnalysis) : []
             };
@@ -1196,7 +1263,7 @@
      * Return JSON-compatible source definition descriptors.
      *
      * @private
-     * @param {ShaderModuleSourceRequirement[]} sourceDefinitions - Runtime source definitions.
+     * @param {SourceRequirement[]} sourceDefinitions - Runtime source definitions.
      * @returns {object[]} JSON-compatible source descriptors.
      */
     function createSourceDefinitionDescriptorsForAnalysis(sourceDefinitions) {
@@ -1292,7 +1359,7 @@
      * @param {"input"|"output"} kind - Port kind.
      * @param {string} nodeId - Owning node id.
      * @param {ShaderModuleGraphDiagnostic[]} diagnostics - Diagnostic target array.
-     * @returns {Object<string, ShaderModuleInputPortDescriptor> | Object<string, ShaderModuleOutputPortDescriptor>} Valid object-like declaration map.
+     * @returns {Object<string, InputPort> | Object<string, OutputPort>} Valid object-like declaration map.
      */
     function validatePortDefinitionsForAnalysis(definitions, kind, nodeId, diagnostics) {
         if (!isGraphObject(definitions)) {
@@ -1341,7 +1408,7 @@
      *
      * @private
      * @param {*} inputRefs - Raw node input reference map.
-     * @param {Object<string, ShaderModuleInputPortDescriptor>} inputDefinitions - Declared input ports.
+     * @param {Object<string, InputPort>} inputDefinitions - Declared input ports.
      * @param {string} nodeId - Owning node id.
      * @param {ShaderModuleGraphDiagnostic[]} diagnostics - Diagnostic target array.
      * @returns {void}
@@ -1400,7 +1467,7 @@
             });
         }
 
-        if (nodeConfig.inputs !== undefined && !isGraphObject(nodeConfig.inputs)) {
+        if (nodeConfig.resolveInputPorts !== undefined && !isGraphObject(nodeConfig.resolveInputPorts)) {
             addGraphDiagnostic(diagnostics, {
                 severity: "error",
                 code: "invalid-node-inputs",
@@ -1408,7 +1475,7 @@
                 path: ["nodes", nodeId, "inputs"],
                 nodeId,
                 details: {
-                    actualType: Array.isArray(nodeConfig.inputs) ? "array" : typeof nodeConfig.inputs
+                    actualType: Array.isArray(nodeConfig.resolveInputPorts) ? "array" : typeof nodeConfig.resolveInputPorts
                 }
             });
         }
@@ -1481,12 +1548,12 @@
              *
              * @type {Object<string, object|boolean>}
              */
-            this.controlDefinitions = preparedState.controlDefinitions;
+            this.controlConfigSchemas = preparedState.controlDefinitions;
 
             /**
              * Source definitions collected from module source requirements.
              *
-             * @type {ShaderModuleSourceRequirement[]}
+             * @type {SourceRequirement[]}
              */
             this.sourceDefinitions = preparedState.sourceDefinitions.slice();
 
@@ -1535,16 +1602,18 @@
          * Return caller-provided config for one flattened control name.
          *
          * @param {string} flatName - Flat ShaderLayer control name.
-         * @returns {*|undefined} Control config value, if the flat name belongs to a graph node.
+         * @returns {*|undefined} Control config value, if the flat name belongs to a graph module.
          */
-        getControlParams(flatName) {
+        getControlConfig(flatName) {
             const ref = this.controlMap[flatName];
+
             if (!ref) {
                 return undefined;
             }
 
-            const node = this.nodes[ref.nodeId];
-            return node && typeof node.getControlParam === "function" ? node.getControlParam(ref.localName) : undefined;
+            const module = this.nodes[ref.nodeId];
+
+            return module ? typeof module.controlConfigs[ref.localName] : undefined;
         }
 
         /**
@@ -1563,7 +1632,7 @@
                     continue;
                 }
 
-                const value = this.getControlParams(flatName);
+                const value = this.getControlConfig(flatName);
                 if (value !== undefined) {
                     out[flatName] = value;
                 }
@@ -1578,7 +1647,7 @@
          * The returned array is a shallow copy so callers cannot replace the graph's
          * internal source definition list.
          *
-         * @returns {ShaderModuleSourceRequirement[]} Source definitions collected from graph nodes.
+         * @returns {SourceRequirement[]} Source definitions collected from graph nodes.
          */
         getSourceDefinitions() {
             return this.sourceDefinitions.slice();
@@ -1668,7 +1737,7 @@ ${compiled.execution}
                 const resolvedInputs = this._resolveNodeInputs(node, compiledOutputs);
                 const context = new ShaderModuleNodeCompileContext(this, node, resolvedInputs);
                 const compiled = node.compile(context) || {};
-                const outputDefs = node.getOutputDefinitions();
+                const outputDefs = node.getOutputPorts();
                 const nodeOutputs = {};
 
                 for (const portName of Object.keys(outputDefs)) {
@@ -1733,7 +1802,7 @@ ${compiled.execution}
          */
         _resolveNodeInputs(node, compiledOutputs) {
             const resolved = {};
-            const inputDefs = node.getInputDefinitions();
+            const inputDefs = node.getInputPorts();
             const inputRefs = node.inputRefs || {};
 
             for (const inputName of Object.keys(inputDefs)) {
@@ -1865,7 +1934,7 @@ ${compiled.execution}
                 nodeAnalyses: {},
                 order: [],
                 controlMap: {},
-                controlDefinitions: {},
+                controlConfigSchemas: {},
                 sourceDefinitions: [],
                 outputRef: null,
                 reachableNodeIds: new Set(),
@@ -1896,7 +1965,7 @@ ${compiled.execution}
                     order: state.order.slice(),
                     reachableNodeIds: reachable,
                     unreachableNodeIds: unreachable,
-                    controlDefinitions: cloneJsonCompatibleForAnalysis(state.controlDefinitions) || {},
+                    controlConfigSchemas: cloneJsonCompatibleForAnalysis(state.controlConfigSchemas) || {},
                     controlMap: cloneJsonCompatibleForAnalysis(state.controlMap) || {},
                     sourceDefinitions: createSourceDefinitionDescriptorsForAnalysis(state.sourceDefinitions),
                     outputRef: cloneJsonCompatibleForAnalysis(state.outputRef) || null
@@ -2017,22 +2086,22 @@ ${compiled.execution}
             state.nodes[nodeId] = node;
 
             let analysis = {};
-            const context = new ShaderModuleAnalysisContext(state, node, state.diagnostics);
+            // const context = new ShaderModuleAnalysisContext(state, node, state.diagnostics);
 
-            try {
-                analysis = node.analyze(context) || {};
-            } catch (error) {
-                addGraphDiagnostic(state.diagnostics, {
-                    severity: "error",
-                    code: "module-analysis-failed",
-                    message: `Node '${nodeId}' analysis failed: ${error && error.message ? error.message : String(error)}`,
-                    path: nodePath,
-                    nodeId,
-                    details: {
-                        moduleType: nodeConfig.type
-                    }
-                });
-            }
+            // try {
+            //     analysis = node.analyze(context) || {};
+            // } catch (error) {
+            //     addGraphDiagnostic(state.diagnostics, {
+            //         severity: "error",
+            //         code: "module-analysis-failed",
+            //         message: `Node '${nodeId}' analysis failed: ${error && error.message ? error.message : String(error)}`,
+            //         path: nodePath,
+            //         nodeId,
+            //         details: {
+            //             moduleType: nodeConfig.type
+            //         }
+            //     });
+            // }
 
             const inputDefinitions = validatePortDefinitionsForAnalysis(
                 analysis.inputDefinitions || {},
@@ -2051,7 +2120,7 @@ ${compiled.execution}
             state.nodeAnalyses[nodeId] = {
                 inputDefinitions,
                 outputDefinitions,
-                controlDefinitions: isGraphObject(analysis.controlDefinitions) ? analysis.controlDefinitions : {},
+                controlConfigSchemas: isGraphObject(analysis.controlConfigSchemas) ? analysis.controlConfigSchemas : {},
                 sourceRequirements: Array.isArray(analysis.sourceRequirements) ? analysis.sourceRequirements : []
             };
 
@@ -2304,7 +2373,7 @@ ${compiled.execution}
                 }
 
                 const nodeAnalysis = state.nodeAnalyses[nodeId];
-                const defs = nodeAnalysis.controlDefinitions;
+                const defs = nodeAnalysis.controlConfigSchemas;
 
                 if (!isGraphObject(defs)) {
                     addGraphDiagnostic(state.diagnostics, {
@@ -2322,7 +2391,7 @@ ${compiled.execution}
                     const flatName = localName.startsWith("use_") ?
                         localName : node.getControlName(localName);
 
-                    if (state.controlDefinitions[flatName]) {
+                    if (state.controlConfigSchemas[flatName]) {
                         if (flatName.startsWith("use_")) {
                             continue;
                         }
@@ -2341,7 +2410,7 @@ ${compiled.execution}
                         continue;
                     }
 
-                    state.controlDefinitions[flatName] = $.extend(true, {}, defs[localName]);
+                    state.controlConfigSchemas[flatName] = $.extend(true, {}, defs[localName]);
                     state.controlMap[flatName] = {
                         nodeId,
                         localName
@@ -2448,7 +2517,7 @@ ${compiled.execution}
             this._validateShape(state);
             this._instantiateNodes(state);
             this._validateAndSort(state);
-            this._collectControls(state);
+            this._collectControlConfigSchemas(state);
             this._collectSources(state);
 
             return state;
@@ -2589,17 +2658,17 @@ ${compiled.execution}
 
                 state.nodes[nodeId] = node;
 
-                const inputDefs = node.getInputDefinitions();
+                const inputPorts = node.getInputPorts();
                 const inputRefs = node.inputRefs || {};
 
-                for (const inputName of Object.keys(inputDefs)) {
-                    const ref = inputRefs[inputName];
+                for (const inputPortName of Object.keys(inputPorts)) {
+                    const ref = inputRefs[inputPortName];
 
                     if (!ref) {
                         continue;
                     }
 
-                    const parsed = this._parseRef(state, ref, `node '${nodeId}' input '${inputName}'`);
+                    const parsed = this._parseRef(state, ref, `node '${nodeId}' input '${inputPortName}'`);
                     instantiateReachable(parsed.nodeId);
                 }
 
@@ -2641,7 +2710,7 @@ ${compiled.execution}
 
                 visiting[nodeId] = true;
 
-                const inputDefs = node.getInputDefinitions();
+                const inputDefs = node.getInputPorts;
                 const inputRefs = node.inputRefs || {};
 
                 for (const inputName of Object.keys(inputDefs)) {
@@ -2663,7 +2732,7 @@ ${compiled.execution}
                         throw new Error(`${this._errorPrefix(state)}: node '${nodeId}' input '${inputName}' references unknown node '${parsed.nodeId}'.`);
                     }
 
-                    const outputDefs = sourceNode.getOutputDefinitions();
+                    const outputDefs = sourceNode.getOutputPorts();
                     const outputDef = outputDefs[parsed.portName];
 
                     if (!outputDef) {
@@ -2695,7 +2764,7 @@ ${compiled.execution}
                 throw new Error(`${this._errorPrefix(state)}: graph.output references unknown node '${outputRef.nodeId}'.`);
             }
 
-            const outputDef = outputNode.getOutputDefinitions()[outputRef.portName];
+            const outputDef = outputNode.getOutputPorts()[outputRef.portName];
             if (!outputDef) {
                 throw new Error(`${this._errorPrefix(state)}: graph.output references unknown port '${state.config.output}'.`);
             }
@@ -2720,19 +2789,19 @@ ${compiled.execution}
          * @returns {void}
          * @throws {Error} Thrown when two non-built-in controls resolve to the same flat name.
          */
-        static _collectControls(state) {
-            state.controlDefinitions = {};
+        static _collectControlConfigSchemas(state) {
+            state.controlConfigSchemas = {};
             state.controlMap = {};
 
             for (const nodeId of Object.keys(state.nodes)) {
-                const node = state.nodes[nodeId];
-                const defs = node.getControlDefinitions();
+                const module = state.nodes[nodeId];
 
-                for (const localName of Object.keys(defs)) {
-                    const flatName = localName.startsWith("use_") ?
-                        localName : node.getControlName(localName);
+                const controlConfigSchemas = module.constructor.controlConfigSchemas;
 
-                    if (state.controlDefinitions[flatName]) {
+                for (const localName of Object.keys(controlConfigSchemas)) {
+                    const flatName = localName.startsWith("use_") ? localName : module.getControlName(localName);
+
+                    if (state.controlConfigSchemas[flatName]) {
                         if (flatName.startsWith("use_")) {
                             continue;
                         }
@@ -2740,7 +2809,7 @@ ${compiled.execution}
                         throw new Error(`${this._errorPrefix(state)}: duplicate module control '${flatName}'.`);
                     }
 
-                    state.controlDefinitions[flatName] = $.extend(true, {}, defs[localName]);
+                    state.controlConfigSchemas[flatName] = $.extend(true, {}, controlConfigSchemas[localName]);
                     state.controlMap[flatName] = {
                         nodeId,
                         localName
