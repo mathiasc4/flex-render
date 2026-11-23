@@ -4877,13 +4877,13 @@
      * @param {*} value - Value to clone.
      * @returns {*} Cloned value.
      */
-    $.FlexRenderer.cloneJsonValue = function (value) {
+    $.FlexRenderer.cloneJsonValue = function cloneJsonValue(value) {
         if (value === undefined || value === null) {
             return value;
         }
 
         if (Array.isArray(value)) {
-            return value.map(item => this._cloneJsonValue(item));
+            return value.map(cloneJsonValue);
         }
 
         if (typeof value === "object") {
