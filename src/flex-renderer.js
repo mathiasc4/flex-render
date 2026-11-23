@@ -4871,4 +4871,26 @@
 
     $.FlexRenderer = FlexRenderer;
 
+    /**
+     * Clone a JSON-compatible value.
+     *
+     * @param {*} value - Value to clone.
+     * @returns {*} Cloned value.
+     */
+    $.FlexRenderer.cloneJsonValue = function (value) {
+        if (value === undefined || value === null) {
+            return value;
+        }
+
+        if (Array.isArray(value)) {
+            return value.map(item => this._cloneJsonValue(item));
+        }
+
+        if (typeof value === "object") {
+            return $.extend(true, {}, value);
+        }
+
+        return value;
+    };
+
 })(OpenSeadragon);
