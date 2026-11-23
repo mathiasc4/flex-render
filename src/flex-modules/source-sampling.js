@@ -1,21 +1,17 @@
 (function($) {
+
     /**
-     * Read a non-negative integer module parameter.
+     * Parse a non-negative integer module parameter.
      *
      * @private
      * @param {*} raw
-     * @param {number} defaultValue - Default value used when the parameter is absent.
      * @returns {number} Non-negative integer value.
-     * @throws {Error} Thrown when `raw` cannot be parsed.
+     * @throws {Error} Thrown when `raw` is not a non-negative integer.
      */
-    function parseNonNegativeIntegerParam(raw, defaultValue) {
-        if (raw === undefined || raw === null) {
-            return defaultValue;
-        }
-
+    function parseNonNegativeIntegerParam(raw) {
         const value = Number.parseInt(raw, 10);
 
-        if (!Number.isInteger(value) || value < 0 || String(value) !== String(raw).trim()) {
+        if (!Number.isInteger(value) || value < 0) {
             throw new Error(`raw must be a non-negative integer.`);
         }
 
@@ -200,7 +196,7 @@
             }
 
             static resolveSourceRequirements(params = {}) {
-                const sourceIndex = parseNonNegativeIntegerParam(params.sourceIndex, 0);
+                const sourceIndex = parseNonNegativeIntegerParam(params.sourceIndex);
                 const sampledChannels = uniqueSortedChannelIndexes(parseChannelIndexesParam(params.channelIndexes));
                 const minimalChannelCount = getMinimalChannelCount(sampledChannels);
 
@@ -216,7 +212,7 @@
             compile(context) {
                 const params = this.params;
 
-                const sourceIndex = parseNonNegativeIntegerParam(params.sourceIndex, 0);
+                const sourceIndex = parseNonNegativeIntegerParam(params.sourceIndex);
                 const channelIndexes = parseChannelIndexesParam(params.channelIndexes);
 
                 const outputType = this.getOutputPorts().value.type;
