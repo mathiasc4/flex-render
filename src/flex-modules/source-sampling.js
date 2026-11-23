@@ -160,7 +160,7 @@
                 return "Samples one to four numeric channels from one source slot and returns float, vec2, vec3, or vec4.";
             }
 
-            static paramSchemas() {
+            static get paramSchemas() {
                 return {
                     sourceIndex: {
                         title: "Source Index",
