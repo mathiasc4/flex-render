@@ -1,22 +1,6 @@
 (function($) {
 
     /**
-     * Value type supported by the ShaderModule graph validator.
-     *
-     * @typedef {"bool" | "int" | "float" | "vec2" | "vec3" | "vec4"} PortValueType
-     */
-
-    const VALID_TYPES = new Set([
-        "void",
-        "bool",
-        "int",
-        "float",
-        "vec2",
-        "vec3",
-        "vec4"
-    ]);
-
-    /**
      * @typedef {object} BooleanParamSchema
      * @property {string} [title] - Optional title for this parameter.
      * @property {string} [description] - Optional description for this parameter.
@@ -49,13 +33,9 @@
      * @property {string} [title] - Optional title for this parameter.
      * @property {string} [description] - Optional description for this parameter.
      * @property {"string"} type - Value type of this parameter.
-     * @property {number} [minLength] - Optional minimum string length for this parameter. Must be an integer.
-     * @property {number} [maxLength] - Optional maximum string length for this parameter. Must be an integer.
+     * @property {number} [minLength] - Optional minimum string length for this parameter. Must be a non-negative integer.
+     * @property {number} [maxLength] - Optional maximum string length for this parameter. Must be a non-negative integer.
      * @property {string} [default] - Optional default value for this parameter. Must be valid against the schema.
-     */
-
-    /**
-     * @typedef {BooleanParamSchema | IntegerParamSchema | NumericParamSchema | StringParamSchema} ArrayParamItemSchema
      */
 
     /**
@@ -63,9 +43,9 @@
      * @property {string} [title] - Optional title for this parameter.
      * @property {string} [description] - Optional description for this parameter.
      * @property {"array"} type - Value type of this parameter.
-     * @property {ArrayParamItemSchema} items - Schema for the array items for this parameter.
-     * @property {number} [minItems] - Optional minimum array item count for this parameter. Must be an integer.
-     * @property {number} [maxItems] - Optional maximum array item count for this parameter. Must be an integer.
+     * @property {ParamSchema} itemSchema - Schema for the array items for this parameter.
+     * @property {number} [minItemCount] - Optional minimum array item count for this parameter. Must be a non-negative integer.
+     * @property {number} [maxItemCount] - Optional maximum array item count for this parameter. Must be a non-negative integer.
      * @property {Array<*>} [default] - Optional default value for this parameter. Must be valid against the schema.
      */
 
@@ -74,7 +54,29 @@
      */
 
     /**
+     * @typedef {object} ParamSchemaDiagnostic
+     * @property {"error" | "warning"} severity - Diagnostic severity.
+     * @property {string} code - Stable machine-readable diagnostic code.
+     * @property {string} [paramId] - Identifier for relevant parameter, when applicable.
+     * @property {string} [message] - Human-readable diagnostic message.
+     */
+
+    /**
+     * @typedef {object} ParamDiagnostic
+     * @property {"error" | "warning"} severity - Diagnostic severity.
+     * @property {string} code - Stable machine-readable diagnostic code.
+     * @property {string} [paramId] - Identifier for relevant parameter, when applicable.
+     * @property {string} [message] - Human-readable diagnostic message.
+     */
+
+    /**
      * @typedef {object} ControlConfigSchema
+     */
+
+    /**
+     * Value type supported by the ShaderModule graph validator.
+     *
+     * @typedef {"bool" | "int" | "float" | "vec2" | "vec3" | "vec4"} PortValueType
      */
 
     /**
@@ -208,6 +210,35 @@
      */
 
     /**
+     * Whether the value is a plain object.
+     *
+     * Uses the FlexRenderer implementation, only redefined here for conciseness.
+     *
+     * @param {*} value
+     * @returns {boolean}
+     */
+    function isPlainObject(value) {
+        return $.FlexRenderer.isPlainObject(value);
+    }
+
+    const VALID_PARAM_TYPES = new Set([
+        "boolean",
+        "integer",
+        "number",
+        "string",
+        "array",
+    ]);
+
+    const VALID_PORT_TYPES = new Set([
+        "bool",
+        "int",
+        "float",
+        "vec2",
+        "vec3",
+        "vec4"
+    ]);
+
+    /**
      * Abstract base for typed shader modules.
      *
      * A ShaderModule is a graph node, not a renderable ShaderLayer. Concrete modules
@@ -238,7 +269,7 @@
      *
      * @abstract
      */
-    $.FlexRenderer.ShaderModule = class {
+    class ShaderModule {
         /**
          * Create a module node instance.
          *
@@ -341,14 +372,18 @@
         /**
          * Schemas describing the expected shapes of the parameters provided in the configuration.
          *
+         * Override REQUIRED for module types which expect parameters in their configuration.
+         *
          * @returns {Object<string, ParamSchema>} Parameter schemas keyed by parameter name.
          */
-        static get paramSchemas() {
+        static paramSchemas() {
             return {};
         }
 
         /**
-         * Default parameter values parsed from the output of `parameterSchemas()`.
+         * Default parameter values parsed from `paramSchemas()`.
+         *
+         * Helper static method. Do NOT override.
          *
          * Does not validate the default values against the schemas.
          *
@@ -357,7 +392,7 @@
          * @returns {Object<string, *>} Default parameter values keyed by parameter name.
          */
         static defaultParams() {
-            const paramSchemas = this.paramSchemas;
+            const paramSchemas = this.paramSchemas();
 
             const defaultParams = {};
 
@@ -509,7 +544,7 @@
         /**
          * Instance-level input port declarations.
          *
-         * Convenience method. Do not override.
+         * Helper method. Do NOT override.
          *
          * @returns {Object<string, InputPort>} Input port declarations keyed by port name.
          */
@@ -520,7 +555,7 @@
         /**
          * Instance-level output port declarations.
          *
-         * Convenience method. Do not override.
+         * Helper method. Do NOT override.
          *
          * @returns {Object<string, OutputPort>} Output port declarations keyed by port name.
          */
@@ -581,7 +616,666 @@
         compile(context) {
             throw new Error("ShaderModule::compile must be implemented.");
         }
-    };
+
+        /**
+         * Validates a param schemas object.
+         *
+         * Helper static method. Do NOT override.
+         *
+         * @param {*} raw - Raw param schemas object to validate.
+         * @param {string} [root] - Optional name for the param schemas object.
+         * @returns {Array<ParamSchemaDiagnostic>}
+         */
+        static validateParamSchemas(raw, root = "raw") {
+            if (!isPlainObject(raw)) {
+                return [{
+                    severity: "error",
+                    code: "invalid-type",
+                    message: `{${root}} must be a plain object.`,
+                }];
+            }
+
+            const diagnostics = [];
+
+            for (const [paramId, rawParamSchema] of Object.entries(raw)) {
+                diagnostics.push(...ShaderModule._validateParamSchema(rawParamSchema, paramId, root));
+            }
+
+            return diagnostics;
+        }
+
+        /**
+         * Validates a params object against param schemas.
+         *
+         * Helper static method. Do NOT override.
+         *
+         * @param {*} raw - Raw params object to validate.
+         * @param {Object<string, ParamSchema>} paramSchemas - Param schemas to validate against keyed by param name. Assumes the param schemas are valid.
+         * @param {string} [root] - Optional name for the root object.
+         * @returns {Array<ParamDiagnostic>} Array of validation diagnostics.
+         */
+        static validateParams(raw, paramSchemas, root = "raw") {
+            if (!isPlainObject(raw)) {
+                return [{
+                    severity: "error",
+                    code: "invalid-type",
+                    message: `{${root}} must be a plain object.`,
+                }];
+            }
+
+            const diagnostics = [];
+
+            for (const [paramId, paramSchema] of Object.entries(paramSchemas)) {
+                const rawValue = Object.hasOwn(raw, paramId) ? raw[paramId] : undefined;
+
+                if (rawValue === undefined) {
+                    if (paramSchema.default === undefined) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "missing-param",
+                            paramId: paramId,
+                            message: `{${root}.${paramId}} is required.`,
+                        });
+                    }
+
+                    continue;
+                }
+
+                diagnostics.push(...ShaderModule._validateParam(rawValue, paramSchema, paramId, root));
+            }
+
+            for (const rawParamId of Object.keys(raw)) {
+                if (!Object.hasOwn(paramSchemas, rawParamId)) {
+                    diagnostics.push({
+                        severity: "warning",
+                        code: "unknown-param",
+                        paramId: rawParamId,
+                        message: `{${root}.${rawParamId}} is not a known parameter and was ignored.`,
+                    });
+                }
+            }
+
+            return diagnostics;
+        }
+
+        /**
+         * @private
+         * @param {*} raw
+         * @param {string} paramId
+         * @param {string} root
+         * @param {string} [target]
+         * @returns {Array<ParamSchemaDiagnostic>} Array of validation diagnostics.
+         */
+        static _validateParamSchema(raw, paramId, root, target = paramId) {
+            const path = `${root}.${target}`;
+
+            if (!isPlainObject(raw)) {
+                return [{
+                    severity: "error",
+                    code: "invalid-type",
+                    paramId: paramId,
+                    message: `{${path}} must be a plain object.`,
+                }];
+            }
+
+            const diagnostics = [];
+
+            const title = raw.title;
+
+            if (title !== undefined && typeof title !== "string") {
+                diagnostics.push({
+                    severity: "warning",
+                    code: "invalid-type",
+                    paramId: paramId,
+                    message: `{${path}.title} should be a string.`,
+                });
+            }
+
+            const description = raw.description;
+
+            if (description !== undefined && typeof description !== "string") {
+                diagnostics.push({
+                    severity: "warning",
+                    code: "invalid-type",
+                    paramId: paramId,
+                    message: `{${path}.description} should be a string.`,
+                });
+            }
+
+            const type = raw.type;
+
+            if (type === undefined) {
+                diagnostics.push({
+                    severity: "error",
+                    code: "missing-entry",
+                    paramId: paramId,
+                    message: `{${path}.type} is required.`,
+                });
+
+                return diagnostics;
+            }
+
+            switch (type) {
+                case "boolean": {
+                    if (raw.default !== undefined) {
+                        const defaultValueDiagnostics = ShaderModule._validateParam(
+                            raw.default,
+                            {
+                                type: "boolean",
+                            },
+                            paramId,
+                            root,
+                            `${target}.default`,
+                        );
+                        diagnostics.push(...defaultValueDiagnostics);
+                    }
+
+                    break;
+                }
+
+                case "integer": {
+                    let minimum;
+                    let maximum;
+
+                    if (raw.minimum !== undefined) {
+                        if (!Number.isSafeInteger(raw.minimum)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.minimum} must be an integer.`,
+                            });
+                        } else {
+                            minimum = raw.minimum;
+                        }
+                    }
+
+                    if (raw.maximum !== undefined) {
+                        if (!Number.isSafeInteger(raw.maximum)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.maximum} must be an integer.`,
+                            });
+                        } else {
+                            maximum = raw.maximum;
+                        }
+                    }
+
+                    if (minimum !== undefined && maximum !== undefined && minimum > maximum) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-value",
+                            paramId: paramId,
+                            message: `{${path}.minimum} must be less than or equal to {${path}.maximum}.`,
+                        });
+                    }
+
+                    if (raw.default !== undefined) {
+                        const defaultValueDiagnostics = ShaderModule._validateParam(
+                            raw.default,
+                            {
+                                type: "integer",
+                                minimum: minimum,
+                                maximum: maximum,
+                            },
+                            paramId,
+                            root,
+                            `${target}.default`,
+                        );
+                        diagnostics.push(...defaultValueDiagnostics);
+                    }
+
+                    break;
+                }
+
+                case "number": {
+                    let minimum;
+                    let maximum;
+
+                    if (raw.minimum !== undefined) {
+                        if (!Number.isFinite(raw.minimum)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.minimum} must be a (finite) number.`,
+                            });
+                        } else {
+                            minimum = raw.minimum;
+                        }
+                    }
+
+                    if (raw.maximum !== undefined) {
+                        if (!Number.isFinite(raw.maximum)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.maximum} must be a (finite) number.`,
+                            });
+                        } else {
+                            maximum = raw.maximum;
+                        }
+                    }
+
+                    if (minimum !== undefined && maximum !== undefined && minimum > maximum) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-value",
+                            paramId: paramId,
+                            message: `{${path}.minimum} must be less than or equal to {${path}.maximum}.`,
+                        });
+                    }
+
+                    if (raw.default !== undefined) {
+                        const defaultValueDiagnostics = ShaderModule._validateParam(
+                            raw.default,
+                            {
+                                type: "number",
+                                minimum: minimum,
+                                maximum: maximum,
+                            },
+                            paramId,
+                            root,
+                            `${target}.default`,
+                        );
+                        diagnostics.push(...defaultValueDiagnostics);
+                    }
+
+                    break;
+                }
+
+                case "string": {
+                    let minLength;
+                    let maxLength;
+
+                    if (raw.minLength !== undefined) {
+                        if (!Number.isSafeInteger(raw.minLength)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.minLength} must be an integer.`,
+                            });
+                        } else {
+                            if (raw.minLength < 0) {
+                                diagnostics.push({
+                                    severity: "error",
+                                    code: "invalid-value",
+                                    paramId: paramId,
+                                    message: `{${path}.minLength} must be non-negative.`,
+                                });
+                            } else {
+                                minLength = raw.minLength;
+                            }
+                        }
+                    }
+
+                    if (raw.maxLength !== undefined) {
+                        if (!Number.isSafeInteger(raw.maxLength)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.maxLength} must be an integer.`,
+                            });
+                        } else {
+                            if (raw.maxLength < 0) {
+                                diagnostics.push({
+                                    severity: "error",
+                                    code: "invalid-value",
+                                    paramId: paramId,
+                                    message: `{${path}.maxLength} must be non-negative.`,
+                                });
+                            } else {
+                                maxLength = raw.maxLength;
+                            }
+                        }
+                    }
+
+                    if (minLength !== undefined && maxLength !== undefined && minLength > maxLength) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-value",
+                            paramId: paramId,
+                            message: `{${path}.minLength} must be less than or equal to {${path}.maxLength}.`,
+                        });
+                    }
+
+                    if (raw.default !== undefined) {
+                        const defaultValueDiagnostics = ShaderModule._validateParam(
+                            raw.default,
+                            {
+                                type: "string",
+                                minLength: minLength,
+                                maxLength: maxLength,
+                            },
+                            paramId,
+                            root,
+                            `${target}.default`,
+                        );
+                        diagnostics.push(...defaultValueDiagnostics);
+                    }
+
+                    break;
+                }
+
+                case "array": {
+                    let itemSchema;
+
+                    if (raw.itemSchema === undefined) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "missing-entry",
+                            paramId: paramId,
+                            message: `{${path}.itemSchema} is required.`,
+                        });
+                    } else {
+                        const itemSchemaDiagnostics = ShaderModule._validateParamSchema(
+                            raw.itemSchema,
+                            paramId,
+                            root,
+                            `${target}.itemSchema`,
+                        );
+
+                        if (!itemSchemaDiagnostics.some((diagnostic) => diagnostic.severity === "error")) {
+                            itemSchema = raw.itemSchema;
+                        }
+
+                        diagnostics.push(...itemSchemaDiagnostics);
+                    }
+
+                    let minItemCount;
+                    let maxItemCount;
+
+                    if (raw.minItemCount !== undefined) {
+                        if (!Number.isSafeInteger(raw.minItemCount)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.minItemCount} must be an integer.`,
+                            });
+                        } else {
+                            if (raw.minItemCount < 0) {
+                                diagnostics.push({
+                                    severity: "error",
+                                    code: "invalid-value",
+                                    paramId: paramId,
+                                    message: `{${path}.minItemCount} must be non-negative.`,
+                                });
+                            } else {
+                                minItemCount = raw.minItemCount;
+                            }
+                        }
+                    }
+
+                    if (raw.maxItemCount !== undefined) {
+                        if (!Number.isSafeInteger(raw.maxItemCount)) {
+                            diagnostics.push({
+                                severity: "error",
+                                code: "invalid-type",
+                                paramId: paramId,
+                                message: `{${path}.maxItemCount} must be an integer.`,
+                            });
+                        } else {
+                            if (raw.maxItemCount < 0) {
+                                diagnostics.push({
+                                    severity: "error",
+                                    code: "invalid-value",
+                                    paramId: paramId,
+                                    message: `{${path}.maxItemCount} must be non-negative.`,
+                                });
+                            } else {
+                                maxItemCount = raw.maxItemCount;
+                            }
+                        }
+                    }
+
+                    if (minItemCount !== undefined && maxItemCount !== undefined && minItemCount > maxItemCount) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-value",
+                            paramId: paramId,
+                            message: `{${path}.minItemCount} must be less than or equal to {${path}.maxItemCount}.`,
+                        });
+                    }
+
+                    if (raw.default !== undefined && itemSchema !== undefined) {
+                        const defaultValueDiagnostics = ShaderModule._validateParam(
+                            raw.default,
+                            {
+                                type: "array",
+                                itemSchema: itemSchema,
+                                minItemCount: minItemCount,
+                                maxItemCount: maxItemCount,
+                            },
+                            paramId,
+                            root,
+                            `${target}.default`,
+                        );
+                        diagnostics.push(...defaultValueDiagnostics);
+                    }
+
+                    break;
+                }
+
+                default: {
+                    diagnostics.push({
+                        severity: "error",
+                        code: "invalid-type",
+                        paramId: paramId,
+                        message: `{${path}.type} must be one of ${[...VALID_PARAM_TYPES].join(", ")}.`,
+                    });
+                    break;
+                }
+            }
+
+            return diagnostics;
+        }
+
+        /**
+         * @private
+         * @param {*} raw
+         * @param {ParamSchema} paramSchema
+         * @param {string} paramId
+         * @param {string} root
+         * @param {string} [target]
+         * @returns {Array<ParamDiagnostic>} Array of validation diagnostics.
+         */
+        static _validateParam(raw, paramSchema, paramId, root, target = paramId) {
+            const path = `${root}.${target}`;
+
+            const diagnostics = [];
+
+            switch (paramSchema.type) {
+                case "boolean": {
+                    if (typeof raw !== "boolean") {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-type",
+                            paramId: paramId,
+                            message: `{${path}} must be a boolean.`,
+                        });
+                    }
+
+                    break;
+                }
+
+                case "integer": {
+                    if (!Number.isSafeInteger(raw)) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-type",
+                            paramId: paramId,
+                            message: `{${path}} must be an integer.`,
+                        });
+
+                        break;
+                    }
+
+                    const minimum = paramSchema.minimum;
+                    const maximum = paramSchema.maximum;
+
+                    if (minimum !== undefined && raw < minimum) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "below-minimum",
+                            paramId: paramId,
+                            message: `{${path}} is below the minimum of ${minimum}.`,
+                        });
+                    }
+
+                    if (maximum !== undefined && raw > maximum) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "above-maximum",
+                            paramId: paramId,
+                            message: `{${path}} is above the maximum of ${maximum}.`,
+                        });
+                    }
+
+                    break;
+                }
+
+                case "number": {
+                    if (!Number.isFinite(raw)) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-type",
+                            paramId: paramId,
+                            message: `{${path}} must be a (finite) number.`,
+                        });
+
+                        break;
+                    }
+
+                    const minimum = paramSchema.minimum;
+                    const maximum = paramSchema.maximum;
+
+                    if (minimum !== undefined && raw < minimum) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "below-minimum",
+                            paramId: paramId,
+                            message: `{${path}} is below the minimum of ${minimum}.`,
+                        });
+                    }
+
+                    if (maximum !== undefined && raw > maximum) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "above-maximum",
+                            paramId: paramId,
+                            message: `{${path}} is above the maximum of ${maximum}.`,
+                        });
+                    }
+
+                    break;
+                }
+
+                case "string": {
+                    if (typeof raw !== "string") {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-type",
+                            paramId: paramId,
+                            message: `{${path}} must be a string.`,
+                        });
+
+                        break;
+                    }
+
+                    const length = raw.length;
+
+                    const minLength = paramSchema.minLength;
+                    const maxLength = paramSchema.maxLength;
+
+                    if (minLength !== undefined && length < minLength) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "below-minimum-length",
+                            paramId: paramId,
+                            message: `{${path}} is below the minimum length of ${minLength}.`,
+                        });
+                    }
+
+                    if (maxLength !== undefined && length > maxLength) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "above-maximum-length",
+                            paramId: paramId,
+                            message: `{${path}} is above the maximum length of ${maxLength}.`,
+                        });
+                    }
+
+                    break;
+                }
+
+                case "array": {
+                    if (!Array.isArray(raw)) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "invalid-type",
+                            paramId: paramId,
+                            message: `{${path}} must be an array.`,
+                        });
+
+                        break;
+                    }
+
+                    const itemCount = raw.length;
+
+                    const minItemCount = paramSchema.minItemCount;
+                    const maxItemCount = paramSchema.maxItemCount;
+
+                    if (minItemCount !== undefined && itemCount < minItemCount) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "below-minimum-item-count",
+                            paramId: paramId,
+                            message: `{${path}} is below the minimum item count of ${minItemCount}.`,
+                        });
+                    }
+
+                    if (maxItemCount !== undefined && itemCount > maxItemCount) {
+                        diagnostics.push({
+                            severity: "error",
+                            code: "above-maximum-item-count",
+                            paramId: paramId,
+                            message: `{${path}} is above the maximum item count of ${maxItemCount}.`,
+                        });
+                    }
+
+                    const itemSchema = paramSchema.itemSchema;
+
+                    for (const [index, rawItem] of raw.entries()) {
+                        const result = ShaderModule._validateParam(
+                            rawItem,
+                            itemSchema,
+                            paramId,
+                            root,
+                            `${target}[${index}]`,
+                        );
+
+                        diagnostics.push(...result);
+                    }
+
+                    break;
+                }
+
+                default:
+                    // Throwing an Error because this is a problem with code, not with config.
+                    throw new Error(`Invalid parameter schema type '${paramSchema.type}' for {${path}}.`);
+            }
+
+            return diagnostics;
+        }
+    }
+
+    $.FlexRenderer.ShaderModule = ShaderModule;
 
     /**
      * Compile-time helper passed to ShaderModule#compile.
@@ -1081,17 +1775,6 @@
     }
 
     /**
-     * Return true when a diagnostic list contains at least one error.
-     *
-     * @private
-     * @param {ShaderModuleGraphDiagnostic[]} diagnostics - Diagnostics to inspect.
-     * @returns {boolean} True when at least one error exists.
-     */
-    function hasGraphErrors(diagnostics) {
-        return diagnostics.some(diagnostic => diagnostic.severity === "error");
-    }
-
-    /**
      * Return a safe suggestion for an invalid graph key.
      *
      * @private
@@ -1102,17 +1785,6 @@
         let out = String(key || "").replace(/[^0-9a-zA-Z_]/g, "");
         out = out.replace(/_+/g, "_").replace(/^_+/, "").replace(/_+$/, "");
         return out || "node";
-    }
-
-    /**
-     * Return true when value is a non-array object.
-     *
-     * @private
-     * @param {*} value - Candidate value.
-     * @returns {boolean} True when value is a plain object-like config value.
-     */
-    function isGraphObject(value) {
-        return !!value && typeof value === "object" && !Array.isArray(value);
     }
 
     /**
@@ -1180,14 +1852,14 @@
      * @returns {ShaderModuleGraphNodeDescriptor} Node descriptor.
      */
     function createNodeDescriptorForAnalysis(nodeId, nodeConfig) {
-        const config = isGraphObject(nodeConfig) ? nodeConfig : {};
+        const config = isPlainObject(nodeConfig) ? nodeConfig : {};
 
         return {
             id: nodeId,
             type: typeof config.type === "string" ? config.type : "",
-            inputs: isGraphObject(config.resolveInputPorts) ?
+            inputs: isPlainObject(config.resolveInputPorts) ?
                 cloneJsonCompatibleForAnalysis(config.resolveInputPorts) || {} : {},
-            params: isGraphObject(config.params) ?
+            params: isPlainObject(config.params) ?
                 cloneJsonCompatibleForAnalysis(config.params) || {} : {}
         };
     }
@@ -1202,7 +1874,7 @@
      */
     function createNodeDescriptorsForAnalysis(nodes, graphConfig) {
         const out = {};
-        const configs = graphConfig && isGraphObject(graphConfig.nodes) ? graphConfig.nodes : {};
+        const configs = graphConfig && isPlainObject(graphConfig.nodes) ? graphConfig.nodes : {};
 
         for (const nodeId of Object.keys(nodes || {})) {
             out[nodeId] = createNodeDescriptorForAnalysis(nodeId, configs[nodeId]);
@@ -1330,7 +2002,7 @@
      * @returns {boolean} True when valid.
      */
     function validateGraphValueTypeForAnalysis(type, label, path, diagnostics, extra = {}) {
-        if (VALID_TYPES.has(type)) {
+        if (VALID_PORT_TYPES.has(type)) {
             return true;
         }
 
@@ -1343,7 +2015,7 @@
             path,
             details: {
                 type,
-                validTypes: Array.from(VALID_TYPES)
+                validTypes: Array.from(VALID_PORT_TYPES)
             },
             ...extra
         });
@@ -1362,7 +2034,7 @@
      * @returns {Object<string, InputPort> | Object<string, OutputPort>} Valid object-like declaration map.
      */
     function validatePortDefinitionsForAnalysis(definitions, kind, nodeId, diagnostics) {
-        if (!isGraphObject(definitions)) {
+        if (!isPlainObject(definitions)) {
             addGraphDiagnostic(diagnostics, {
                 severity: "error",
                 code: `invalid-${kind}-definitions`,
@@ -1376,7 +2048,7 @@
         for (const portName of Object.keys(definitions)) {
             const port = definitions[portName];
 
-            if (!isGraphObject(port)) {
+            if (!isPlainObject(port)) {
                 addGraphDiagnostic(diagnostics, {
                     severity: "error",
                     code: `invalid-${kind}-port`,
@@ -1414,7 +2086,7 @@
      * @returns {void}
      */
     function reportUnknownInputRefsForAnalysis(inputRefs, inputDefinitions, nodeId, diagnostics) {
-        if (!isGraphObject(inputRefs)) {
+        if (!isPlainObject(inputRefs)) {
             return;
         }
 
@@ -1454,7 +2126,7 @@
      * @returns {void}
      */
     function reportInvalidNodeShapeForAnalysis(nodeConfig, nodeId, diagnostics) {
-        if (nodeConfig.params !== undefined && !isGraphObject(nodeConfig.params)) {
+        if (nodeConfig.params !== undefined && !isPlainObject(nodeConfig.params)) {
             addGraphDiagnostic(diagnostics, {
                 severity: "error",
                 code: "invalid-node-params",
@@ -1467,7 +2139,7 @@
             });
         }
 
-        if (nodeConfig.resolveInputPorts !== undefined && !isGraphObject(nodeConfig.resolveInputPorts)) {
+        if (nodeConfig.resolveInputPorts !== undefined && !isPlainObject(nodeConfig.resolveInputPorts)) {
             addGraphDiagnostic(diagnostics, {
                 severity: "error",
                 code: "invalid-node-inputs",
@@ -1492,7 +2164,7 @@
      * Module authors normally work with ShaderModule and
      * ShaderModuleNodeCompileContext, not with ShaderModuleGraph directly.
      */
-    $.FlexRenderer.ShaderModuleGraph = class {
+    $.FlexRenderer.ShaderModuleGraph = class ShaderModuleGraph {
         /**
          * Create a runtime module graph from prepared state.
          *
@@ -1584,7 +2256,7 @@
          * @throws {Error} Thrown when type is not supported.
          */
         validateType(type, label) {
-            if (!VALID_TYPES.has(type)) {
+            if (!VALID_PORT_TYPES.has(type)) {
                 throw new Error(`${this.errorPrefix()}: ${label} has unsupported value type '${type}'.`);
             }
         }
@@ -1851,7 +2523,7 @@ ${compiled.execution}
     };
 
     /**
-     * Analyzer for draft ShaderModuleGraph configs.
+     * Analyzer for ShaderModuleGraph configs.
      *
      * Use this class from editors, demos, and visual graph tooling that need structured
      * diagnostics for invalid intermediate graph states. Analysis does not compile GLSL
@@ -1859,31 +2531,30 @@ ${compiled.execution}
      */
     $.FlexRenderer.ShaderModuleGraphAnalyzer = class {
         /**
-         * Analyze a draft module graph config.
+         * Analyze a module graph config.
          *
-         * @param {ShaderLayer|object} owner - Owning ShaderLayer or lightweight owner-like object.
+         * @param {ShaderLayer | object} owner - Owning ShaderLayer or lightweight owner-like object.
          * @param {ShaderModuleGraphConfig} graphConfig - Draft graph configuration.
-         * @param {object} [options={}] - Analyzer options reserved for future graph validation controls.
          * @returns {ShaderModuleGraphAnalysisResult} Structured analysis result.
          */
-        static analyze(owner, graphConfig, options = {}) { // eslint-disable-line no-unused-vars
+        static analyze(owner, graphConfig) {
             const state = this._createState(owner, graphConfig);
 
-            if (!isGraphObject(state.config)) {
+            if (!isPlainObject(state.config)) {
                 addGraphDiagnostic(state.diagnostics, {
                     severity: "error",
                     code: "invalid-graph",
-                    message: "params.graph must be an object.",
+                    message: "{graph} must be an object.",
                     path: []
                 });
                 return this._createResult(state);
             }
 
-            if (!isGraphObject(state.config.nodes)) {
+            if (!isPlainObject(state.config.nodes)) {
                 addGraphDiagnostic(state.diagnostics, {
                     severity: "error",
                     code: "invalid-nodes",
-                    message: "graph.nodes must be an object map.",
+                    message: "{graph.nodes} must be an object map.",
                     path: ["nodes"]
                 });
                 return this._createResult(state);
@@ -1893,7 +2564,7 @@ ${compiled.execution}
                 addGraphDiagnostic(state.diagnostics, {
                     severity: "error",
                     code: "invalid-output-reference",
-                    message: "graph.output must be a node output reference string.",
+                    message: "{graph.output} must be a node output reference string.",
                     path: ["output"]
                 });
             } else {
@@ -1951,13 +2622,13 @@ ${compiled.execution}
          * @returns {ShaderModuleGraphAnalysisResult} Structured analysis result.
          */
         static _createResult(state) {
-            const allNodeIds = isGraphObject(state.config && state.config.nodes) ?
+            const allNodeIds = isPlainObject(state.config && state.config.nodes) ?
                 Object.keys(state.config.nodes) : [];
             const reachable = Array.from(state.reachableNodeIds);
             const unreachable = allNodeIds.filter(nodeId => !state.reachableNodeIds.has(nodeId));
 
             return {
-                ok: !hasGraphErrors(state.diagnostics),
+                ok: !state.diagnostics.some(diagnostic => diagnostic.severity === "error"),
                 diagnostics: state.diagnostics,
                 partial: {
                     nodes: createNodeDescriptorsForAnalysis(state.nodes, state.config),
@@ -2028,7 +2699,7 @@ ${compiled.execution}
 
             const nodeConfig = state.config.nodes[nodeId];
 
-            if (!isGraphObject(nodeConfig)) {
+            if (!isPlainObject(nodeConfig)) {
                 addGraphDiagnostic(state.diagnostics, {
                     severity: "error",
                     code: "invalid-node-config",
@@ -2120,7 +2791,7 @@ ${compiled.execution}
             state.nodeAnalyses[nodeId] = {
                 inputDefinitions,
                 outputDefinitions,
-                controlConfigSchemas: isGraphObject(analysis.controlConfigSchemas) ? analysis.controlConfigSchemas : {},
+                controlConfigSchemas: isPlainObject(analysis.controlConfigSchemas) ? analysis.controlConfigSchemas : {},
                 sourceRequirements: Array.isArray(analysis.sourceRequirements) ? analysis.sourceRequirements : []
             };
 
@@ -2375,7 +3046,7 @@ ${compiled.execution}
                 const nodeAnalysis = state.nodeAnalyses[nodeId];
                 const defs = nodeAnalysis.controlConfigSchemas;
 
-                if (!isGraphObject(defs)) {
+                if (!isPlainObject(defs)) {
                     addGraphDiagnostic(state.diagnostics, {
                         severity: "error",
                         code: "invalid-control-definitions",
@@ -2545,7 +3216,7 @@ ${compiled.execution}
          * @throws {Error} Thrown when type is not supported.
          */
         static _validateType(state, type, label) {
-            if (!VALID_TYPES.has(type)) {
+            if (!VALID_PORT_TYPES.has(type)) {
                 throw new Error(`${this._errorPrefix(state)}: ${label} has unsupported value type '${type}'.`);
             }
         }
@@ -2756,22 +3427,22 @@ ${compiled.execution}
                 order.push(nodeId);
             };
 
-            const outputRef = this._parseRef(state, state.config.output, "graph.output");
-            visit(outputRef.nodeId);
+            const graphOutputRef = this._parseRef(state, state.config.output, "graph.output");
+            visit(graphOutputRef.nodeId);
 
-            const outputNode = state.nodes[outputRef.nodeId];
-            if (!outputNode) {
-                throw new Error(`${this._errorPrefix(state)}: graph.output references unknown node '${outputRef.nodeId}'.`);
+            const graphOutputNode = state.nodes[graphOutputRef.nodeId];
+            if (!graphOutputNode) {
+                throw new Error(`${this._errorPrefix(state)}: graph.output references unknown node '${graphOutputRef.nodeId}'.`);
             }
 
-            const outputDef = outputNode.getOutputPorts()[outputRef.portName];
-            if (!outputDef) {
+            const graphOutputPort = graphOutputNode.getOutputPorts()[graphOutputRef.portName];
+            if (!graphOutputPort) {
                 throw new Error(`${this._errorPrefix(state)}: graph.output references unknown port '${state.config.output}'.`);
             }
 
-            this._validateType(state, outputDef.type, "graph.output");
+            this._validateType(state, graphOutputPort.type, "graph.output");
 
-            if (outputDef.type === "void") {
+            if (graphOutputPort.type === "void") {
                 throw new Error(`${this._errorPrefix(state)}: graph.output must not resolve to void.`);
             }
 
@@ -2864,7 +3535,16 @@ ${compiled.execution}
      *
      * @memberof OpenSeadragon.FlexRenderer
      */
-     class ShaderModuleRegistry {
+    class ShaderModuleRegistry {
+        /**
+         * Helper to keep the name in logs consistent.
+         *
+         * @type {string}
+         */
+        static get nameForLogs() {
+            return "ShaderModuleRegistry";
+        }
+
         /**
          * Whether this registry currently accepts new ShaderModule registrations.
          *
@@ -2895,17 +3575,14 @@ ${compiled.execution}
          */
         static register(ShaderModuleClass) {
             if (!this._acceptsRegistrations) {
-                $.console.warn("ShaderModuleRegistry is set to not accept new ShaderModule registrations!");
+                $.console.warn(`[${ShaderModuleRegistry.nameForLogs}] ShaderModuleRegistry is set to not accept new ShaderModule registrations!`);
                 return;
             }
 
-            if (!ShaderModuleClass || typeof ShaderModuleClass.type !== "function") {
-                throw new TypeError("Expected ShaderModuleClass to define a static type() method.");
-            }
+            const type = this._validateShaderModuleClass(ShaderModuleClass);
 
-            const type = ShaderModuleClass.type();
-            if (typeof type !== "string" || type.trim().length === 0) {
-                throw new TypeError("Expected ShaderModuleClass.type() to return a non-empty string.");
+            if (type === null) {
+                return;
             }
 
             if (this._modules[type]) {
@@ -2941,6 +3618,68 @@ ${compiled.execution}
          */
         static availableShaderModules() {
             return Object.values(this._modules);
+        }
+
+        /**
+         * @private
+         * @param {typeof ShaderModule} ShaderModuleClass
+         * @returns {string | null} Type string returned by ShaderModuleClass on successful validation, null otherwise.
+         */
+        static _validateShaderModuleClass(ShaderModuleClass) {
+            if (typeof ShaderModuleClass !== "function" || !(ShaderModuleClass.prototype instanceof ShaderModule)) {
+                $.console.error(`[${ShaderModuleRegistry.nameForLogs}] {ShaderModuleClass} must be a class extending ShaderModule.`);
+                return null;
+            }
+
+            if (ShaderModuleClass.type === ShaderModule.type) {
+                $.console.error(`[${ShaderModuleRegistry.nameForLogs}] {ShaderModuleClass} must override the static {type()} method.`);
+                return null;
+            }
+
+            let type;
+
+            try {
+                type = ShaderModuleClass.type();
+            } catch (e) {
+                $.console.error(`[${ShaderModuleRegistry.nameForLogs}] {ShaderModuleClass.type()} threw an error:`, e);
+                return null;
+            }
+
+            if (typeof type !== "string" || type.length === 0) {
+                $.console.error(`[${ShaderModuleRegistry.nameForLogs}] {ShaderModuleClass.type()} must return a non-empty string.`);
+                return null;
+            }
+
+            let paramSchemas;
+
+            try {
+                paramSchemas = ShaderModuleClass.paramSchemas();
+            } catch (e) {
+                $.console.error(`[${ShaderModuleRegistry.nameForLogs}] {ShaderModuleClass.paramSchemas()} threw an error:`, e);
+                return null;
+            }
+
+            const paramSchemasDiagnostics = ShaderModule.validateParamSchemas(paramSchemas);
+
+            for (const diagnostic of paramSchemasDiagnostics) {
+                switch (diagnostic.severity) {
+                    case "error": {
+                        $.console.error(`[${ShaderModuleRegistry.nameForLogs}] {ShaderModuleClass.paramSchemas()} validation:`, diagnostic);
+                        break;
+                    }
+
+                    case "warning": {
+                        $.console.warn(`[${ShaderModuleRegistry.nameForLogs}] {ShaderModuleClass.paramSchemas()} validation:`, diagnostic);
+                        break;
+                    }
+                }
+            }
+
+            if (paramSchemasDiagnostics.some((diagnostic) => diagnostic.severity === "error")) {
+                return null;
+            }
+
+            return type;
         }
     }
 
