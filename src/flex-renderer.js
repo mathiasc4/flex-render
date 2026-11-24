@@ -1,6 +1,14 @@
 (function($) {
 
     /**
+     * @typedef {object} Diagnostic
+     * @property {"error" | "warning" | "info"} severity - Diagnostic severity.
+     * @property {string} code - Stable machine-readable diagnostic code.
+     * @property {string} [message] - Optional human-readable diagnostic message.
+     * @property {object} [details] - Optional additional diagnostic data.
+     */
+
+    /**
      * @typedef HTMLControlsHandler
      * Function that attaches HTML controls for ShaderLayer's controls to DOM.
      * @type function
@@ -4870,6 +4878,100 @@
     FlexRenderer.Program = Program;
 
     $.FlexRenderer = FlexRenderer;
+
+    /**
+     * Whether the value is a plain object.
+     *
+     * A pain object is an object created by an object literal,
+     * `new Object()`, `Object.create(null)` or `JSON.parse`.
+     *
+     * @param {*} value
+     * @returns {boolean}
+     */
+    function isPlainObject(value) {
+        if (typeof value !== "object" || value === null) {
+            return false;
+        }
+
+        const proto = Object.getPrototypeOf(value);
+
+        return proto === null || Object.getPrototypeOf(proto) === null;
+    }
+
+    $.FlexRenderer.isPlainObject = isPlainObject;
+
+    /**
+     * Whether a set of diagnostics contains error diagnostics.
+     *
+     * Iterates the iterable once.
+     *
+     * @param {Iterable<Diagnostic>} diagnostics - Iterable of diagnostics.
+     * @returns {boolean}
+     */
+    function hasErrorDiagnostics(diagnostics) {
+        for (const diagnostic of diagnostics) {
+            if (diagnostic.severity === "error") {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    $.FlexRenderer.hasErrorDiagnostics = hasErrorDiagnostics;
+
+    /**
+     * Log a set of diagnostics using the OpenSeadragon console.
+     *
+     * Logs are of the format `[source] prefix - code - message`.
+     *
+     * Iterates the iterable once.
+     *
+     * @param {Iterable<Diagnostic>} diagnostics - Iterable of diagnostics to log.
+     * @param {string} [source] - Optional log source.
+     * @param {string} [prefix] - Optional message prefix.
+     * @returns {void}
+     */
+    function logDiagnostics(diagnostics, source = undefined, prefix = undefined) {
+        for (const diagnostic of diagnostics) {
+            const head = [
+                typeof source === "string" && source.length > 0 ? `[${source}]` : "",
+                typeof prefix === "string" && prefix.length > 0 ? prefix : ""
+            ].filter(Boolean).join(" ");
+
+            const message = diagnostic.message;
+
+            const log = [
+                head,
+                diagnostic.code,
+                typeof message === "string" && message.length > 0 ? message : ""
+            ].filter(Boolean).join(" - ");
+
+            switch (diagnostic.severity) {
+                case "info": {
+                    $.console.info("%s", log, diagnostic);
+                    break;
+                }
+
+                case "warning": {
+                    $.console.warn("%s", log, diagnostic);
+                    break;
+                }
+
+                case "error": {
+                    $.console.error("%s", log, diagnostic);
+                    break;
+                }
+
+                default: {
+                    $.console.log("%s", log, diagnostic);
+                    break;
+                }
+            }
+        }
+    }
+
+    $.FlexRenderer.logDiagnostics = logDiagnostics;
 
     /**
      * Clone a JSON-compatible value.
