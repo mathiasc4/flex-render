@@ -2216,7 +2216,7 @@ ${compiled.execution}
          * @returns {ShaderModuleGraphConfigTemplate | undefined}
          */
         static get(key) {
-            return this._templates.get(key);
+            return structuredClone(this._templates.get(key));
         }
 
         /**
