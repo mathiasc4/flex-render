@@ -127,16 +127,16 @@
                     true,
                     {},
                     this.constructor.defaultControls,
-                    this._moduleGraph ? this._moduleGraph.getControlDefinitions() : {}
+                    this._moduleGraph ? this._moduleGraph.controlConfigSchemas : {}
                 );
             }
 
             getControlParams(controlName) {
                 const graphValue = this._moduleGraph ?
-                    this._moduleGraph.getControlParams(controlName) : undefined;
+                    this._moduleGraph.getControlConfig(controlName) : undefined;
 
                 return graphValue !== undefined ?
-                    graphValue : super.getControlParams(controlName);
+                    graphValue : super.getControlConfig(controlName);
             }
 
             getSourceDefinitions() {
@@ -146,7 +146,7 @@
             getFragmentShaderDefinition() {
                 return [
                     super.getFragmentShaderDefinition(),
-                    this._moduleGraph.getFragmentShaderDefinition()
+                    this._moduleGraph.getFragmentShaderDefinition(),
                 ].filter(Boolean).join("\n");
             }
 

@@ -5,20 +5,17 @@
      *
      * @typedef {object} ShaderModuleGraphEditorOptions
      * @property {HTMLElement} container - DOM element that receives the editor UI.
-     * @property {object} [graphConfig] - Modular ShaderLayer graph config edited as a draft.
-     * @property {number|string} [width="100%"] - Initial editor width.
-     * @property {number|string} [height=480] - Initial editor height.
-     * @property {object} [LiteGraph] - Optional LiteGraph namespace object.
-     * @property {Function} [LGraph] - Optional LiteGraph graph constructor.
-     * @property {Function} [LGraphCanvas] - Optional LiteGraph canvas constructor.
-     * @property {Function} [LGraphNode] - Optional LiteGraph base node constructor.
+     * @property {number | string} [width="100%"] - Initial editor width.
+     * @property {number | string} [height=480] - Initial editor height.
+     * @property {object} [LiteGraph] - LiteGraph namespace object.
      * @property {Function} [onDraftChange] - Handler registered for draft-change events.
      * @property {Function} [onSelectionChange] - Handler registered for selection-change events.
      * @property {Function} [onDiagnosticsChange] - Handler registered for diagnostics-change events.
-     * @property {object|Function} [analysisOwner] - ShaderModule owner object, or function returning one, used by the graph analyzer.
      * @property {Function} [onApply] - Handler registered for apply events.
      * @property {Function} [onApplyFailed] - Handler registered for apply-failed events.
+     * @property {object|Function} [analysisOwner] - ShaderModule owner object, or function returning one, used by the graph analyzer.
      * @property {ShaderModuleGraphEditorPreviewProvider} [previewProvider] - Optional provider for output-slot preview availability and rendering.
+     * @property {object} moduleRegistry - Optional module registry override.
      */
 
     /**
@@ -49,8 +46,8 @@
      *
      * @typedef {object} ShaderModuleGraphEditorApplyResult
      * @property {boolean} ok - Whether the draft can be applied.
-     * @property {object} graphConfig - Defensive copy of the draft graph config.
-     * @property {?object} analysis - Last graph analysis result.
+     * @property {object} graphConfig - Copy of the draft graph config.
+     * @property {?object} analysis - Last graph config analysis result.
      * @property {object[]} diagnostics - Diagnostics produced while applying.
      * @property {boolean} changed - Whether the draft differs from the current apply baseline.
      */
@@ -68,8 +65,7 @@
          * Create a module graph editor.
          *
          * @param {ShaderModuleGraphEditorOptions} options - Editor options.
-         * @throws {TypeError} Thrown when options.container is missing or invalid.
-         * @throws {Error} Thrown when LiteGraph constructors are unavailable.
+         * @throws {TypeError} Thrown when required options are missing or invalid.
          */
         constructor(options = {}) {
             super();
@@ -78,7 +74,45 @@
                 throw new TypeError("ShaderModuleGraphEditor requires options.container to be an HTMLElement.");
             }
 
-            const root = window;
+            /**
+             * LiteGraph namespace object.
+             *
+             * @private
+             * @type {object}
+             */
+            this.LiteGraph = options.LiteGraph;
+
+            if (!this.LiteGraph) {
+                if (!window.LiteGraph) {
+                    throw new TypeError("ShaderModuleGraphEditor requires LiteGraph.");
+                }
+
+                this.LiteGraph = window.LiteGraph;
+            }
+
+            /**
+             * LiteGraph graph constructor.
+             *
+             * @private
+             * @type {Function}
+             */
+            this.LGraph = this.LiteGraph.LGraph;
+
+            /**
+             * LiteGraph canvas constructor.
+             *
+             * @private
+             * @type {Function}
+             */
+            this.LGraphCanvas = this.LiteGraph.LGraphCanvas;
+
+            /**
+             * LiteGraph base node constructor.
+             *
+             * @private
+             * @type {Function}
+             */
+            this.LGraphNode = this.LiteGraph.LGraphNode;
 
             /**
              * DOM element that owns the editor UI.
@@ -88,59 +122,12 @@
             this.container = options.container;
 
             /**
-             * Original construction options.
-             *
-             * @private
-             * @type {ShaderModuleGraphEditorOptions}
-             */
-            this.options = options;
-
-            /**
              * Whether destroy has completed.
              *
              * @private
              * @type {boolean}
              */
             this._destroyed = false;
-
-            /**
-             * LiteGraph namespace object.
-             *
-             * @private
-             * @type {?object}
-             */
-            this.LiteGraph = options.LiteGraph || root.LiteGraph || null;
-
-            /**
-             * LiteGraph graph constructor.
-             *
-             * @private
-             * @type {?Function}
-             */
-            this.LGraph = options.LGraph || root.LGraph || (this.LiteGraph && this.LiteGraph.LGraph) || null;
-
-            /**
-             * LiteGraph canvas constructor.
-             *
-             * @private
-             * @type {?Function}
-             */
-            this.LGraphCanvas = options.LGraphCanvas || root.LGraphCanvas || (this.LiteGraph && this.LiteGraph.LGraphCanvas) || null;
-
-            /**
-             * LiteGraph base node constructor.
-             *
-             * @private
-             * @type {?Function}
-             */
-            this.LGraphNode = options.LGraphNode || root.LGraphNode || (this.LiteGraph && this.LiteGraph.LGraphNode) || null;
-
-            if (!this.LiteGraph || !this.LGraph || !this.LGraphCanvas || !this.LGraphNode) {
-                throw new Error(
-                    "ShaderModuleGraphEditor requires LiteGraph. Use a FlexRenderer build that includes src/vendor/litegraph.min.js " +
-                    "before flex-module-graph-editor.js, or pass options.LiteGraph, options.LGraph, options.LGraphCanvas, and options.LGraphNode."
-                );
-            }
 
             /**
              * Draft reset/apply baseline.
@@ -212,7 +199,7 @@
              * @private
              * @type {?string}
              */
-            this._selectedNodeId = null;
+            this._selectedModuleId = null;
 
             /**
              * Module registry used by the palette and graph adapter.
@@ -231,12 +218,12 @@
             this._liteNodesById = {};
 
             /**
-             * Internal id used by the synthetic Graph Output node.
+             * Internal id used by the Graph Output node.
              *
              * @private
              * @type {string}
              */
-            this._outputNodeId = "__output";
+            this._graphOutputNodeId = "__output";
 
             /**
              * Whether LiteGraph is currently being rebuilt from draft config.
@@ -260,7 +247,7 @@
              * @private
              * @type {boolean}
              */
-            this._modulesPanelCollapsed = false;
+            this._palettePanelCollapsed = false;
 
             /**
              * Whether the inspector panel is collapsed.
@@ -271,12 +258,17 @@
             this._inspectorPanelCollapsed = false;
 
             this._registerOptionHandlers(options);
+
             this._ensureDefaultStyles();
+
             this._buildDom();
-            this._createLiteGraph();
+            this._createLiteGraph(this.canvas);
             this._renderModulePalette();
+            this._renderModuleInspector();
             this._renderDraftGraph();
+
             this.analyze();
+
             this.resize(options.width || "100%", options.height || 480);
         }
 
@@ -287,7 +279,7 @@
          */
         getDraftGraphConfig() {
             if (!this._destroyed && this.graph) {
-                this._syncLayoutToDraft();
+                this._storeDraftGraphLayout();
             }
 
             return this._cloneGraphConfig(this._draftGraphConfig);
@@ -329,7 +321,7 @@
          *
          * @returns {object} Defensive copy of the reset draft.
          */
-        resetDraft() {
+        resetDraftGraphConfig() {
             return this.setDraftGraphConfig(this._sourceGraphConfig, {
                 reason: "reset-draft"
             });
@@ -343,7 +335,7 @@
          * @param {number} [options.x] - Initial graph-space x position.
          * @param {number} [options.y] - Initial graph-space y position.
          * @param {string} [options.label] - Optional editor display label.
-         * @returns {?string} Created node id, or null when the module type is unknown.
+         * @returns {string | null} ID of created node, or null when the module type is unknown.
          */
         addModuleNode(moduleType, options = {}) {
             this._assertNotDestroyed();
@@ -355,7 +347,7 @@
                 return null;
             }
 
-            this._syncLayoutToDraft();
+            this._storeDraftGraphLayout();
 
             const graphConfig = this._draftGraphConfig;
 
@@ -364,9 +356,11 @@
             }
 
             const nodeId = this._createUniqueNodeId(moduleType);
+
             graphConfig.nodes[nodeId] = {
                 type: moduleType,
-                params: this._getDefaultModuleParams(ModuleClass)
+                params: ModuleClass.defaultParams(),
+                controls: ModuleClass.defaultControlConfigs(),
             };
 
             if (!graphConfig.editor || typeof graphConfig.editor !== "object" || Array.isArray(graphConfig.editor)) {
@@ -377,19 +371,25 @@
                 graphConfig.editor.nodes = {};
             }
 
-            const position = this._getInitialAddedNodePosition(options);
-            graphConfig.editor.layoutVersion = 1;
+            const position = this._getNewNodePosition(options);
+
             graphConfig.editor.nodes[nodeId] = {
                 x: position.x,
                 y: position.y
             };
 
-            if (typeof options.label === "string" && options.label.trim()) {
-                graphConfig.editor.nodes[nodeId].label = options.label.trim();
+            if (typeof options.label === "string") {
+                const trimmed = options.label.trim();
+
+                if (trimmed) {
+                    graphConfig.editor.nodes[nodeId].label = trimmed;
+                }
             }
 
-            this._selectedNodeId = nodeId;
+            this._selectedModuleId = nodeId;
+
             this._renderDraftGraph();
+
             this.analyze();
 
             this.raiseEvent("draft-change", {
@@ -414,11 +414,11 @@
         removeModuleNode(nodeId) {
             this._assertNotDestroyed();
 
-            if (!nodeId || nodeId === this._outputNodeId) {
+            if (!nodeId || nodeId === this._graphOutputNodeId) {
                 return false;
             }
 
-            this._syncLayoutToDraft();
+            this._storeDraftGraphLayout();
 
             const graphConfig = this._draftGraphConfig;
 
@@ -434,8 +434,8 @@
 
             this._removeReferencesToNode(nodeId);
 
-            if (this._selectedNodeId === nodeId) {
-                this._selectedNodeId = null;
+            if (this._selectedModuleId === nodeId) {
+                this._selectedModuleId = null;
             }
 
             this._removingNodeFromDraft = true;
@@ -476,7 +476,7 @@
                 return false;
             }
 
-            this._syncLayoutToDraft();
+            this._storeDraftGraphLayout();
 
             if (!graphConfig.editor || typeof graphConfig.editor !== "object" || Array.isArray(graphConfig.editor)) {
                 graphConfig.editor = {};
@@ -504,7 +504,7 @@
                 liteNode.title = this._getNodeDisplayTitle(nodeId, graphConfig.nodes[nodeId], layout);
             }
 
-            this._renderInspector();
+            this._renderModuleInspector();
 
             if (this.graphCanvas && typeof this.graphCanvas.draw === "function") {
                 this.graphCanvas.draw(true, true);
@@ -550,7 +550,7 @@
             nodeConfig.params[controlName] = $.extend(true, {}, current, patch);
 
             this.analyze();
-            this._renderInspector();
+            this._renderModuleInspector();
 
             this.raiseEvent("draft-change", {
                 graphConfig: this.getDraftGraphConfig(),
@@ -627,7 +627,8 @@
         apply() {
             this._assertNotDestroyed();
 
-            this._syncLayoutToDraft();
+            this._storeDraftGraphLayout();
+
             const analysis = this.analyze();
             const graphConfig = this.getDraftGraphConfig();
             const diagnostics = this._diagnostics.slice();
@@ -658,8 +659,8 @@
          *
          * Call this after the host changes the editor container size or visibility.
          *
-         * @param {number|string} [width] - New editor width. Omit to keep the current root width.
-         * @param {number|string} [height] - New editor height. Omit to keep the current root height.
+         * @param {number | string} [width] - New editor width. Omit to keep the current root width.
+         * @param {number | string} [height] - New editor height. Omit to keep the current root height.
          * @returns {void}
          */
         resize(width = undefined, height = undefined) {
@@ -700,9 +701,9 @@
                 return;
             }
 
-            this._closePreviewPopover();
-
             this._destroyed = true;
+
+            this._closePreviewPopover();
 
             if (this.graphCanvas && typeof this.graphCanvas.stopRendering === "function") {
                 this.graphCanvas.stopRendering();
@@ -763,6 +764,25 @@
             this.root.className = "fr-module-graph-editor";
 
             /**
+             * Canvas host element.
+             *
+             * @private
+             * @type {HTMLElement}
+             */
+            this.canvasHost = document.createElement("div");
+            this.canvasHost.className = "fr-module-graph-editor__canvas-host";
+
+            /**
+             * LiteGraph canvas element.
+             *
+             * @private
+             * @type {HTMLCanvasElement}
+             */
+            this.canvas = document.createElement("canvas");
+            this.canvas.className = "fr-module-graph-editor__canvas";
+            this.canvasHost.appendChild(this.canvas);
+
+            /**
              * Module palette panel.
              *
              * @private
@@ -772,35 +792,26 @@
             this.palette.className = "fr-module-graph-editor__palette";
             this.palette.innerHTML = [
                 '<div class="fr-module-graph-editor__palette-header">',
-                '<div class="fr-module-graph-editor__section-title">Modules</div>',
-                '<button type="button" class="fr-module-graph-editor__palette-toggle" title="Collapse modules panel">‹</button>',
+                '<div class="fr-module-graph-editor__section-title">Module Palette</div>',
+                '<button type="button" class="fr-module-graph-editor__palette-toggle" title="Collapse module palette panel">‹</button>',
                 '</div>',
                 '<input class="fr-module-graph-editor__palette-search" type="search" placeholder="Search modules...">',
                 '<div class="fr-module-graph-editor__module-list"></div>'
             ].join("");
 
-            this.paletteSearch = this.palette.querySelector(".fr-module-graph-editor__palette-search");
-            this.moduleList = this.palette.querySelector(".fr-module-graph-editor__module-list");
+            this.paletteSearchInput = this.palette.querySelector(".fr-module-graph-editor__palette-search");
+            this.paletteModuleList = this.palette.querySelector(".fr-module-graph-editor__module-list");
             this.paletteToggle = this.palette.querySelector(".fr-module-graph-editor__palette-toggle");
 
-            if (this.paletteSearch) {
-                this.paletteSearch.addEventListener("input", () => this._renderModulePalette());
+            if (this.paletteSearchInput) {
+                this.paletteSearchInput.addEventListener("input", () => this._renderModulePalette());
             }
 
             if (this.paletteToggle) {
                 this.paletteToggle.addEventListener("click", () => {
-                    this._setModulesPanelCollapsed(!this._modulesPanelCollapsed);
+                    this._setPalettePanelCollapsed(!this._palettePanelCollapsed);
                 });
             }
-
-            /**
-             * Canvas host element.
-             *
-             * @private
-             * @type {HTMLElement}
-             */
-            this.canvasHost = document.createElement("div");
-            this.canvasHost.className = "fr-module-graph-editor__canvas";
 
             /**
              * Collapsed module palette toggle rail.
@@ -811,39 +822,14 @@
             this.paletteRail = document.createElement("button");
             this.paletteRail.type = "button";
             this.paletteRail.className = "fr-module-graph-editor__palette-rail";
-            this.paletteRail.title = "Expand modules panel";
-            this.paletteRail.textContent = "Modules ›";
+            this.paletteRail.title = "Expand module palette panel";
+            this.paletteRail.textContent = "▴ Module Palette ▴";
             this.paletteRail.addEventListener("click", () => {
-                this._setModulesPanelCollapsed(false);
+                this._setPalettePanelCollapsed(false);
             });
 
             /**
-             * Collapsed inspector toggle rail.
-             *
-             * @private
-             * @type {HTMLElement}
-             */
-            this.inspectorRail = document.createElement("button");
-            this.inspectorRail.type = "button";
-            this.inspectorRail.className = "fr-module-graph-editor__inspector-rail";
-            this.inspectorRail.title = "Expand inspector panel";
-            this.inspectorRail.textContent = "‹ Inspector";
-            this.inspectorRail.addEventListener("click", () => {
-                this._setInspectorPanelCollapsed(false);
-            });
-
-            /**
-             * LiteGraph canvas element.
-             *
-             * @private
-             * @type {HTMLCanvasElement}
-             */
-            this.canvas = document.createElement("canvas");
-            this.canvas.className = "fr-module-graph-editor__litegraph-canvas";
-            this.canvasHost.appendChild(this.canvas);
-
-            /**
-             * Selected-node inspector panel.
+             * Module inspector panel.
              *
              * @private
              * @type {HTMLElement}
@@ -852,8 +838,8 @@
             this.inspector.className = "fr-module-graph-editor__inspector";
             this.inspector.innerHTML = [
                 '<div class="fr-module-graph-editor__inspector-header">',
-                '<div class="fr-module-graph-editor__section-title">Inspector</div>',
-                '<button type="button" class="fr-module-graph-editor__inspector-toggle" title="Collapse inspector panel">›</button>',
+                '<div class="fr-module-graph-editor__section-title">Module Inspector</div>',
+                '<button type="button" class="fr-module-graph-editor__inspector-toggle" title="Collapse module inspector panel">›</button>',
                 '</div>',
                 '<div class="fr-module-graph-editor__empty-state">No node selected.</div>',
                 '<div class="fr-module-graph-editor__diagnostics"></div>'
@@ -867,6 +853,21 @@
                 });
             }
 
+            /**
+             * Collapsed module inspector toggle rail.
+             *
+             * @private
+             * @type {HTMLElement}
+             */
+            this.inspectorRail = document.createElement("button");
+            this.inspectorRail.type = "button";
+            this.inspectorRail.className = "fr-module-graph-editor__inspector-rail";
+            this.inspectorRail.title = "Expand module inspector panel";
+            this.inspectorRail.textContent = "▴ Module Inspector ▴";
+            this.inspectorRail.addEventListener("click", () => {
+                this._setInspectorPanelCollapsed(false);
+            });
+
             this.root.appendChild(this.palette);
             this.root.appendChild(this.paletteRail);
             this.root.appendChild(this.canvasHost);
@@ -877,29 +878,247 @@
         }
 
         /**
+         * Create the LiteGraph graph and canvas objects.
+         *
+         * @private
+         * @param {HTMLCanvasElement} canvas - Canvas element to use as LiteGraph canvas.
+         * @returns {void}
+         */
+        _createLiteGraph(canvas) {
+            /**
+             * LiteGraph graph instance.
+             *
+             * @private
+             * @type {object}
+             */
+            this.graph = new this.LGraph();
+
+            /**
+             * LiteGraph canvas controller.
+             *
+             * @private
+             * @type {object}
+             */
+            this.graphCanvas = new this.LGraphCanvas(canvas, this.graph);
+
+            this.graphCanvas.onNodeSelected = (node) => {
+                this._selectedModuleId = node && node.properties ? node.properties.moduleNodeId || null : null;
+                this._renderModuleInspector();
+                this.raiseEvent("selection-change", {
+                    nodeId: this._selectedModuleId
+                });
+            };
+
+            this.graphCanvas.onNodeDeselected = () => {
+                this._selectedModuleId = null;
+                this._renderModuleInspector();
+                this.raiseEvent("selection-change", {
+                    nodeId: null
+                });
+            };
+        }
+
+        /**
+         * Render the current draft graph into LiteGraph.
+         *
+         * @private
+         * @returns {void}
+         */
+        _renderDraftGraph() {
+            this._storeDraftGraphLayout();
+
+            this._renderingDraftGraph = true;
+
+            try {
+                if (typeof this.graph.clear === "function") {
+                    this.graph.clear();
+                }
+
+                this._liteNodesById = {};
+
+                const graphConfig = this._draftGraphConfig;
+
+                const nodes = graphConfig.nodes || {};
+                const editor = graphConfig.editor || {};
+                const layoutNodes = editor.nodes || {};
+
+                let index = 0;
+
+                for (const nodeId of Object.keys(nodes)) {
+                    const nodeConfig = nodes[nodeId] || {};
+                    const node = this._createGraphNode(nodeId, nodeConfig, index, layoutNodes[nodeId]);
+
+                    this.graph.add(node);
+                    this._liteNodesById[nodeId] = node;
+
+                    index++;
+                }
+
+                const graphOutputNode = this._createGraphOutputNode(layoutNodes[this._graphOutputNodeId], index);
+
+                this.graph.add(graphOutputNode);
+                this._liteNodesById[this._graphOutputNodeId] = graphOutputNode;
+
+                this._connectDraftGraphLinks();
+
+                if (this._selectedModuleId && this._liteNodesById[this._selectedModuleId] && typeof this.graphCanvas.selectNode === "function") {
+                    this.graphCanvas.selectNode(this._liteNodesById[this._selectedModuleId]);
+                }
+
+                if (typeof this.graphCanvas.draw === "function") {
+                    this.graphCanvas.draw(true, true);
+                }
+            } finally {
+                this._renderingDraftGraph = false;
+            }
+        }
+
+        /**
+         * Render the module palette.
+         *
+         * @private
+         * @returns {void}
+         */
+        _renderModulePalette() {
+            if (!this.paletteModuleList || !this.moduleRegistry || typeof this.moduleRegistry.availableShaderModules !== "function") {
+                return;
+            }
+
+            const query = ((this.paletteSearchInput && this.paletteSearchInput.value) || "").toLowerCase();
+            const modules = this.moduleRegistry.availableShaderModules();
+
+            this.paletteModuleList.textContent = "";
+
+            for (const ModuleClass of modules) {
+                const type = ModuleClass.type();
+                const name = typeof ModuleClass.name === "function" ? ModuleClass.name() : type;
+                const description = typeof ModuleClass.description === "function" ? ModuleClass.description() : "";
+
+                const haystack = `${type} ${name} ${description}`.toLowerCase();
+
+                if (query && !haystack.includes(query)) {
+                    continue;
+                }
+
+                const item = document.createElement("button");
+                item.type = "button";
+                item.className = "fr-module-graph-editor__module-item";
+                item.innerHTML = [
+                    `<span class="fr-module-graph-editor__module-name">${this._escapeHtml(name)}</span>`,
+                    `<span class="fr-module-graph-editor__module-type">${this._escapeHtml(type)}</span>`
+                ].join("");
+
+                item.addEventListener("click", () => {
+                    this.addModuleNode(type);
+                });
+
+                if (description) {
+                    item.title = description;
+                }
+
+                this.paletteModuleList.appendChild(item);
+            }
+        }
+
+        /**
+         * Render the module inspector.
+         *
+         * @private
+         * @returns {void}
+         */
+        _renderModuleInspector() {
+            if (!this.inspector) {
+                return;
+            }
+
+            const selectedModuleId = this._selectedModuleId;
+            const graphConfig = this._draftGraphConfig;
+            const moduleConfig = graphConfig.nodes && graphConfig.nodes[selectedModuleId];
+
+            if (!selectedModuleId || !moduleConfig) {
+                this.inspector.innerHTML = [
+                    this._renderInspectorHeaderHtml(),
+                    '<div class="fr-module-graph-editor__empty-state">No module node selected.</div>',
+                    '<div class="fr-module-graph-editor__diagnostics"></div>'
+                ].join("");
+                this._renderDiagnostics();
+                this._bindInspectorToggle();
+                return;
+            }
+
+            const ModuleClass = this._getModuleClass(moduleConfig.type);
+            const name = ModuleClass && typeof ModuleClass.name === "function" ? ModuleClass.name() : moduleConfig.type;
+            const description = ModuleClass && typeof ModuleClass.description === "function" ? ModuleClass.description() : "";
+
+            this.inspector.innerHTML = [
+                this._renderInspectorHeaderHtml(),
+                '<div class="fr-module-graph-editor__field">',
+                '<label for="fr-module-graph-editor-label">Label</label>',
+                `<input id="fr-module-graph-editor-label" class="fr-module-graph-editor__label-input" type="text" value="${this._escapeHtml(this._getEditorNodeLabel(selectedModuleId) || name || selectedModuleId)}">`,
+                '</div>',
+                '<div class="fr-module-graph-editor__field">',
+                '<label>Node ID</label>',
+                `<code>${this._escapeHtml(selectedModuleId)}</code>`,
+                '</div>',
+                '<div class="fr-module-graph-editor__field">',
+                '<label>Module type</label>',
+                `<code>${this._escapeHtml(moduleConfig.type || "unknown")}</code>`,
+                '</div>',
+                description ? `<p class="fr-module-graph-editor__description">${this._escapeHtml(description)}</p>` : "",
+                this._renderParamsInspectorHtml(ModuleClass, moduleConfig),
+                this._renderControlInspectorHtml(selectedModuleId, moduleConfig, ModuleClass),
+                '<button type="button" class="fr-module-graph-editor__danger-button">Remove node</button>',
+                '<div class="fr-module-graph-editor__diagnostics"></div>'
+            ].join("");
+
+            this._renderDiagnostics();
+
+            this._bindInspectorToggle();
+
+            const labelInput = this.inspector.querySelector(".fr-module-graph-editor__label-input");
+
+            if (labelInput) {
+                labelInput.addEventListener("change", () => {
+                    this.setNodeLabel(selectedModuleId, labelInput.value);
+                });
+            }
+
+            const removeButton = this.inspector.querySelector(".fr-module-graph-editor__danger-button");
+
+            if (removeButton) {
+                removeButton.addEventListener("click", () => {
+                    this.removeModuleNode(selectedModuleId);
+                });
+            }
+
+            this._bindSourceChannelInspectorEvents(selectedModuleId);
+            this._bindControlInspectorEvents(selectedModuleId);
+        }
+
+        /**
          * Collapse or expand the module palette panel.
          *
          * @private
          * @param {boolean} collapsed - Whether the palette should be collapsed.
          * @returns {void}
          */
-        _setModulesPanelCollapsed(collapsed) {
-            this._modulesPanelCollapsed = collapsed === true;
+        _setPalettePanelCollapsed(collapsed) {
+            this._palettePanelCollapsed = collapsed === true;
 
             if (this.root) {
-                this.root.classList.toggle("fr-module-graph-editor--modules-collapsed", this._modulesPanelCollapsed);
+                this.root.classList.toggle("fr-module-graph-editor--modules-collapsed", this._palettePanelCollapsed);
             }
 
             if (this.paletteToggle) {
-                this.paletteToggle.textContent = this._modulesPanelCollapsed ? "›" : "‹";
-                this.paletteToggle.title = this._modulesPanelCollapsed ? "Expand modules panel" : "Collapse modules panel";
+                this.paletteToggle.textContent = this._palettePanelCollapsed ? "›" : "‹";
+                this.paletteToggle.title = this._palettePanelCollapsed ? "Expand modules panel" : "Collapse modules panel";
             }
 
             this._resizeAfterPanelLayoutChange();
         }
 
         /**
-         * Collapse or expand the inspector panel.
+         * Collapse or expand the module inspector panel.
          *
          * @private
          * @param {boolean} collapsed - Whether the inspector should be collapsed.
@@ -937,146 +1156,38 @@
         }
 
         /**
-         * Create the LiteGraph graph and canvas objects.
+         * Store current LiteGraph positions in graph.editor metadata.
          *
          * @private
          * @returns {void}
          */
-        _createLiteGraph() {
-            /**
-             * LiteGraph graph instance.
-             *
-             * @private
-             * @type {object}
-             */
-            this.graph = new this.LGraph();
-
-            /**
-             * LiteGraph canvas controller.
-             *
-             * @private
-             * @type {object}
-             */
-            this.graphCanvas = new this.LGraphCanvas(this.canvas, this.graph);
-
-            this.graphCanvas.onNodeSelected = (node) => {
-                this._selectedNodeId = node && node.properties ? node.properties.moduleNodeId || null : null;
-                this._renderInspector();
-                this.raiseEvent("selection-change", {
-                    nodeId: this._selectedNodeId
-                });
-            };
-
-            this.graphCanvas.onNodeDeselected = () => {
-                this._selectedNodeId = null;
-                this._renderInspector();
-                this.raiseEvent("selection-change", {
-                    nodeId: null
-                });
-            };
-        }
-
-        /**
-         * Render the available module palette.
-         *
-         * @private
-         * @returns {void}
-         */
-        _renderModulePalette() {
-            if (!this.moduleList || !this.moduleRegistry || typeof this.moduleRegistry.availableShaderModules !== "function") {
+        _storeDraftGraphLayout() {
+            if (this._renderingDraftGraph) {
                 return;
             }
 
-            const query = ((this.paletteSearch && this.paletteSearch.value) || "").toLowerCase();
-            const modules = this.moduleRegistry.availableShaderModules();
+            const graphConfig = this._draftGraphConfig;
 
-            this.moduleList.textContent = "";
+            if (!graphConfig.editor || typeof graphConfig.editor !== "object" || Array.isArray(graphConfig.editor)) {
+                graphConfig.editor = {};
+            }
 
-            for (const ModuleClass of modules) {
-                const type = ModuleClass.type();
-                const name = typeof ModuleClass.name === "function" ? ModuleClass.name() : type;
-                const description = typeof ModuleClass.description === "function" ? ModuleClass.description() : "";
-                const haystack = `${type} ${name} ${description}`.toLowerCase();
+            if (!graphConfig.editor.nodes || typeof graphConfig.editor.nodes !== "object" || Array.isArray(graphConfig.editor.nodes)) {
+                graphConfig.editor.nodes = {};
+            }
 
-                if (query && !haystack.includes(query)) {
+            for (const nodeId of Object.keys(this._liteNodesById)) {
+                const node = this._liteNodesById[nodeId];
+
+                if (!node || !node.pos) {
                     continue;
                 }
 
-                const item = document.createElement("button");
-                item.type = "button";
-                item.className = "fr-module-graph-editor__module-item";
-                item.innerHTML = [
-                    `<span class="fr-module-graph-editor__module-name">${this._escapeHtml(name)}</span>`,
-                    `<span class="fr-module-graph-editor__module-type">${this._escapeHtml(type)}</span>`
-                ].join("");
-
-                item.addEventListener("click", () => {
-                    this.addModuleNode(type);
+                const previous = graphConfig.editor.nodes[nodeId] || {};
+                graphConfig.editor.nodes[nodeId] = $.extend(true, {}, previous, {
+                    x: Number(node.pos[0]) || 0,
+                    y: Number(node.pos[1]) || 0
                 });
-
-                if (description) {
-                    item.title = description;
-                }
-
-                this.moduleList.appendChild(item);
-            }
-        }
-
-        /**
-         * Render the current draft graph into LiteGraph.
-         *
-         * @private
-         * @returns {void}
-         */
-        _renderDraftGraph() {
-            if (!this.graph) {
-                return;
-            }
-
-            this._renderingDraftGraph = true;
-
-            try {
-                this._syncLayoutToDraft();
-
-                if (typeof this.graph.clear === "function") {
-                    this.graph.clear();
-                }
-
-                this._liteNodesById = {};
-
-                const graphConfig = this._draftGraphConfig || {};
-                const nodes = graphConfig.nodes || {};
-                const editor = graphConfig.editor || {};
-                const layoutNodes = editor.nodes || {};
-
-                let index = 0;
-
-                for (const nodeId of Object.keys(nodes)) {
-                    const nodeConfig = nodes[nodeId] || {};
-                    const node = this._createLiteGraphNode(nodeId, nodeConfig, index, layoutNodes[nodeId]);
-
-                    this.graph.add(node);
-                    this._liteNodesById[nodeId] = node;
-                    index++;
-                }
-
-                const outputNode = this._createGraphOutputNode(layoutNodes[this._outputNodeId], index);
-                this.graph.add(outputNode);
-                this._liteNodesById[this._outputNodeId] = outputNode;
-
-                this._connectDraftGraphLinks();
-
-                if (this._selectedNodeId && this._liteNodesById[this._selectedNodeId] && typeof this.graphCanvas.selectNode === "function") {
-                    this.graphCanvas.selectNode(this._liteNodesById[this._selectedNodeId]);
-                }
-
-                this._renderInspector();
-
-                if (this.graphCanvas && typeof this.graphCanvas.draw === "function") {
-                    this.graphCanvas.draw(true, true);
-                }
-            } finally {
-                this._renderingDraftGraph = false;
             }
         }
 
@@ -1088,11 +1199,12 @@
          * @param {object} nodeConfig - Modular graph node config.
          * @param {number} index - Fallback layout index.
          * @param {object} [layout] - Saved editor layout for this node.
-         * @returns {object} LiteGraph node.
+         * @returns {object | null} LiteGraph node or `null` if it could not be created.
          */
-        _createLiteGraphNode(nodeId, nodeConfig, index, layout = undefined) {
+        _createGraphNode(nodeId, nodeConfig, index, layout = undefined) {
             const ModuleClass = this._getModuleClass(nodeConfig.type);
             const title = this._getNodeDisplayTitle(nodeId, nodeConfig, layout);
+
             const node = new this.LGraphNode(title);
 
             node.title = title;
@@ -1111,36 +1223,53 @@
                 this._handleLiteGraphNodeRemoved(nodeId);
             };
 
-            const inputs = this._getStaticPortMap(ModuleClass, "inputs");
-            const outputs = this._getStaticPortMap(ModuleClass, "outputs");
+            const paramSchemas = ModuleClass.paramSchemas();
 
-            for (const inputName of Object.keys(inputs)) {
-                const input = node.addInput(inputName, this._getPortType(inputs[inputName]));
+            const params = $.extend(
+                {},
+                ModuleClass.defaultParams(),
+                nodeConfig.params,
+            );
+
+            const diagnostics = ModuleClass.validateParams(params, paramSchemas);
+
+            let inputPorts = {};
+            let outputPorts = {};
+
+            if (!diagnostics.some((diagnostic) => diagnostic.severity === "error")) {
+                inputPorts = ModuleClass.resolveInputPorts(params);
+                outputPorts = ModuleClass.resolveOutputPorts(params);
+            }
+
+            for (const inputPortName of Object.keys(inputPorts)) {
+                const inputPort = inputPorts[inputPortName];
+
+                const input = node.addInput(inputPortName, inputPort.type);
 
                 if (input) {
                     input.single = true;
                     input.label = "";
-                    input._frLabel = inputName;
-                    input._frType = this._getPortTypeName(inputs[inputName]);
+                    input._frLabel = inputPortName;
                 }
             }
 
-            for (const outputName of Object.keys(outputs)) {
-                const output = node.addOutput(outputName, this._getPortType(outputs[outputName]));
+            for (const outputName of Object.keys(outputPorts)) {
+                const outputPort = outputPorts[outputName];
+
+                const output = node.addOutput(outputName, outputPort.type);
 
                 if (output) {
                     output.label = "";
                     output._frLabel = outputName;
-                    output._frType = this._getPortTypeName(outputs[outputName]);
                 }
             }
 
-            this._applyModuleNodeAutoSize(node, inputs, outputs);
+            this._applyModuleNodeAutoSize(node, inputPorts, outputPorts);
 
             node._frPreviewButtons = [];
 
             node.onDrawForeground = (context) => {
-                this._drawModuleNodeSlots(node, context);
+                this._drawPortLabels(node, context);
             };
 
             node.onMouseDown = (event, localPosition) => {
@@ -1158,6 +1287,118 @@
             node.pos = [position.x, position.y];
 
             return node;
+        }
+
+        /**
+         * Create the Graph Output node.
+         *
+         * @private
+         * @param {object} [layout] - Saved editor layout.
+         * @param {number} index - Fallback layout index.
+         * @returns {object} LiteGraph node.
+         */
+        _createGraphOutputNode(layout = undefined, index = 0) {
+            const node = new this.LGraphNode("Graph Output");
+
+            node.title = "Graph Output";
+            node.size = node.size || [180, 70];
+            node.properties = {
+                moduleNodeId: this._graphOutputNodeId,
+                moduleType: null,
+                synthetic: true
+            };
+
+            node.onConnectionsChange = () => {
+                this._handleLiteGraphConnectionChange();
+            };
+
+            node.onRemoved = () => {
+                this._handleLiteGraphNodeRemoved(this._graphOutputNodeId);
+            };
+
+            const input = node.addInput("output", "*");
+
+            input.single = true;
+            input.label = "";
+            input._frLabel = "output";
+
+            node.onDrawForeground = (context) => {
+                this._drawPortLabels(node, context);
+            };
+
+            const position = this._getNodePosition(layout, index);
+            node.pos = [position.x, position.y];
+
+            return node;
+        }
+
+        /**
+         * Connect LiteGraph links from the draft config.
+         *
+         * @private
+         * @returns {void}
+         */
+        _connectDraftGraphLinks() {
+            const graphConfig = this._draftGraphConfig;
+
+            const nodes = graphConfig.nodes || {};
+
+            for (const nodeId of Object.keys(nodes)) {
+                const targetNode = this._liteNodesById[nodeId];
+                const inputs = nodes[nodeId] && nodes[nodeId].inputs;
+
+                if (!targetNode || !inputs || typeof inputs !== "object" || Array.isArray(inputs)) {
+                    continue;
+                }
+
+                for (const inputName of Object.keys(inputs)) {
+                    this._connectReference(inputs[inputName], targetNode, inputName);
+                }
+            }
+
+            const graphOutputNode = this._liteNodesById[this._graphOutputNodeId];
+
+            if (graphOutputNode && typeof graphConfig.output === "string") {
+                this._connectReference(graphConfig.output, graphOutputNode, "output");
+            }
+        }
+
+        /**
+         * Connect one source reference to a LiteGraph target input.
+         *
+         * @private
+         * @param {string} reference - Source reference in `{nodeId}.{portName}` form.
+         * @param {object} targetNode - Target LiteGraph node.
+         * @param {string} inputName - Target input name.
+         * @returns {void}
+         */
+        _connectReference(reference, targetNode, inputName) {
+            if (typeof reference !== "string") {
+                return;
+            }
+
+            const dotIndex = reference.lastIndexOf(".");
+
+            if (dotIndex <= 0 || dotIndex >= reference.length - 1) {
+                return;
+            }
+
+            const sourceNodeId = reference.slice(0, dotIndex);
+            const outputName = reference.slice(dotIndex + 1);
+            const sourceNode = this._liteNodesById[sourceNodeId];
+
+            if (!sourceNode || !targetNode) {
+                return;
+            }
+
+            const outputIndex = this._findSlotIndex(sourceNode.outputs, outputName);
+            const inputIndex = this._findSlotIndex(targetNode.inputs, inputName);
+
+            if (outputIndex < 0 || inputIndex < 0 || typeof sourceNode.connect !== "function") {
+                return;
+            }
+
+            sourceNode.connect(outputIndex, targetNode, inputIndex);
         }
 
         /**
@@ -1220,58 +1461,15 @@
             let width = 0;
 
             for (const portName of Object.keys(ports || {})) {
-                const type = this._getPortType(ports[portName]);
+                const port = ports[portName];
+
                 const labelWidth = context.measureText(portName).width;
-                const badgeWidth = this._measureTypeBadge(context, type).width;
+                const badgeWidth = this._measureTypeBadge(context, port.type).width;
 
                 width = Math.max(width, labelWidth + 6 + badgeWidth);
             }
 
             return width;
-        }
-
-        /**
-         * Create the synthetic Graph Output node.
-         *
-         * @private
-         * @param {object} [layout] - Saved editor layout.
-         * @param {number} index - Fallback layout index.
-         * @returns {object} LiteGraph node.
-         */
-        _createGraphOutputNode(layout = undefined, index = 0) {
-            const node = new this.LGraphNode("Graph Output");
-
-            node.title = "Graph Output";
-            node.size = node.size || [180, 70];
-            node.properties = {
-                moduleNodeId: this._outputNodeId,
-                moduleType: null,
-                synthetic: true
-            };
-
-            node.onConnectionsChange = () => {
-                this._handleLiteGraphConnectionChange();
-            };
-
-            node.onRemoved = () => {
-                this._handleLiteGraphNodeRemoved(this._outputNodeId);
-            };
-
-            const input = node.addInput("output", "*");
-
-            input.single = true;
-            input.label = "";
-            input._frLabel = "output";
-            input._frType = "*";
-
-            node.onDrawForeground = (context) => {
-                this._drawModuleNodeSlots(node, context);
-            };
-
-            const position = this._getNodePosition(layout, index);
-            node.pos = [position.x, position.y];
-
-            return node;
         }
 
         /**
@@ -1282,13 +1480,13 @@
          * @param {CanvasRenderingContext2D} context - LiteGraph canvas context.
          * @returns {void}
          */
-        _drawModuleNodeSlots(node, context) {
+        _drawPortLabels(node, context) {
             if (!node) {
                 return;
             }
 
-            this._drawInputSlotLabels(node, context);
-            this._drawOutputSlotLabelsAndPreviewButtons(node, context);
+            this._drawInputPortLabels(node, context);
+            this._drawOutputPortLabelsAndPreviewButtons(node, context);
         }
 
         /**
@@ -1299,7 +1497,7 @@
          * @param {CanvasRenderingContext2D} context - LiteGraph canvas context.
          * @returns {void}
          */
-        _drawInputSlotLabels(node, context) {
+        _drawInputPortLabels(node, context) {
             if (!Array.isArray(node.inputs) || typeof node.getConnectionPos !== "function") {
                 return;
             }
@@ -1315,7 +1513,7 @@
                 const slotX = slotPosition[0] - node.pos[0];
                 const slotY = slotPosition[1] - node.pos[1];
                 const label = input._frLabel || input.name || "";
-                const type = input._frType || this._getPortTypeName(input.type || "*");
+                const type = input.type;
 
                 context.save();
                 context.font = "normal 12px Arial";
@@ -1344,7 +1542,7 @@
          * @param {CanvasRenderingContext2D} context - LiteGraph canvas context.
          * @returns {void}
          */
-        _drawOutputSlotLabelsAndPreviewButtons(node, context) {
+        _drawOutputPortLabelsAndPreviewButtons(node, context) {
             node._frPreviewButtons = [];
 
             if (!Array.isArray(node.outputs) || typeof node.getConnectionPos !== "function") {
@@ -1362,7 +1560,7 @@
                 const slotX = slotPosition[0] - node.pos[0];
                 const slotY = slotPosition[1] - node.pos[1];
                 const label = output._frLabel || output.name || "";
-                const outputType = output._frType || this._getPortTypeName(output.type || "*");
+                const outputType = output.type;
 
                 context.save();
                 context.font = "normal 12px Arial";
@@ -1735,74 +1933,6 @@
         }
 
         /**
-         * Connect LiteGraph links from the draft config.
-         *
-         * @private
-         * @returns {void}
-         */
-        _connectDraftGraphLinks() {
-            const graphConfig = this._draftGraphConfig || {};
-            const nodes = graphConfig.nodes || {};
-
-            for (const nodeId of Object.keys(nodes)) {
-                const targetNode = this._liteNodesById[nodeId];
-                const inputs = nodes[nodeId] && nodes[nodeId].inputs;
-
-                if (!targetNode || !inputs || typeof inputs !== "object" || Array.isArray(inputs)) {
-                    continue;
-                }
-
-                for (const inputName of Object.keys(inputs)) {
-                    this._connectReference(inputs[inputName], targetNode, inputName);
-                }
-            }
-
-            const outputNode = this._liteNodesById[this._outputNodeId];
-
-            if (outputNode && typeof graphConfig.output === "string") {
-                this._connectReference(graphConfig.output, outputNode, "output");
-            }
-        }
-
-        /**
-         * Connect one source reference to a LiteGraph target input.
-         *
-         * @private
-         * @param {string} reference - Source reference in nodeId.portName form.
-         * @param {object} targetNode - Target LiteGraph node.
-         * @param {string} inputName - Target input name.
-         * @returns {void}
-         */
-        _connectReference(reference, targetNode, inputName) {
-            if (typeof reference !== "string") {
-                return;
-            }
-
-            const dotIndex = reference.lastIndexOf(".");
-
-            if (dotIndex <= 0 || dotIndex >= reference.length - 1) {
-                return;
-            }
-
-            const sourceNodeId = reference.slice(0, dotIndex);
-            const outputName = reference.slice(dotIndex + 1);
-            const sourceNode = this._liteNodesById[sourceNodeId];
-
-            if (!sourceNode || !targetNode) {
-                return;
-            }
-
-            const outputIndex = this._findSlotIndex(sourceNode.outputs, outputName);
-            const inputIndex = this._findSlotIndex(targetNode.inputs, inputName);
-
-            if (outputIndex < 0 || inputIndex < 0 || typeof sourceNode.connect !== "function") {
-                return;
-            }
-
-            sourceNode.connect(outputIndex, targetNode, inputIndex);
-        }
-
-        /**
          * Synchronize user-edited LiteGraph links into the draft graph config.
          *
          * @private
@@ -1815,14 +1945,14 @@
 
             this._closePreviewPopover();
 
-            this._syncLiteGraphLinksToDraft();
+            this._storeDraftGraphConnections();
             this.analyze();
 
             this.raiseEvent("draft-change", {
                 graphConfig: this.getDraftGraphConfig(),
                 reason: "connection-change"
             });
-            this._renderInspector();
+            this._renderModuleInspector();
         }
 
         /**
@@ -1837,7 +1967,7 @@
                 return;
             }
 
-            if (nodeId === this._outputNodeId) {
+            if (nodeId === this._graphOutputNodeId) {
                 this._renderDraftGraph();
                 return;
             }
@@ -1848,7 +1978,7 @@
                 return;
             }
 
-            this._syncLayoutToDraft();
+            this._storeDraftGraphLayout();
 
             delete graphConfig.nodes[nodeId];
 
@@ -1858,8 +1988,8 @@
 
             this._removeReferencesToNode(nodeId);
 
-            if (this._selectedNodeId === nodeId) {
-                this._selectedNodeId = null;
+            if (this._selectedModuleId === nodeId) {
+                this._selectedModuleId = null;
             }
 
             this._renderDraftGraph();
@@ -1878,14 +2008,14 @@
          * @private
          * @returns {void}
          */
-        _syncLiteGraphLinksToDraft() {
+        _storeDraftGraphConnections() {
             const graphConfig = this._draftGraphConfig;
 
             if (!graphConfig.nodes || typeof graphConfig.nodes !== "object" || Array.isArray(graphConfig.nodes)) {
                 graphConfig.nodes = {};
             }
 
-            this._syncLayoutToDraft();
+            this._storeDraftGraphLayout();
 
             for (const nodeId of Object.keys(graphConfig.nodes)) {
                 const nodeConfig = graphConfig.nodes[nodeId];
@@ -1921,7 +2051,7 @@
 
                     const inputName = input.name;
 
-                    if (targetNodeId === this._outputNodeId) {
+                    if (targetNodeId === this._graphOutputNodeId) {
                         graphConfig.output = reference;
                         continue;
                     }
@@ -2009,119 +2139,6 @@
         }
 
         /**
-         * Store current LiteGraph positions in graph.editor metadata.
-         *
-         * @private
-         * @returns {void}
-         */
-        _syncLayoutToDraft() {
-            if (this._renderingDraftGraph || !this.graph || !this._draftGraphConfig) {
-                return;
-            }
-
-            const graphConfig = this._draftGraphConfig;
-
-            if (!graphConfig.editor || typeof graphConfig.editor !== "object" || Array.isArray(graphConfig.editor)) {
-                graphConfig.editor = {};
-            }
-
-            graphConfig.editor.layoutVersion = 1;
-
-            if (!graphConfig.editor.nodes || typeof graphConfig.editor.nodes !== "object" || Array.isArray(graphConfig.editor.nodes)) {
-                graphConfig.editor.nodes = {};
-            }
-
-            for (const nodeId of Object.keys(this._liteNodesById || {})) {
-                const node = this._liteNodesById[nodeId];
-
-                if (!node || !node.pos) {
-                    continue;
-                }
-
-                const previous = graphConfig.editor.nodes[nodeId] || {};
-                graphConfig.editor.nodes[nodeId] = $.extend(true, {}, previous, {
-                    x: Number(node.pos[0]) || 0,
-                    y: Number(node.pos[1]) || 0
-                });
-            }
-        }
-
-        /**
-         * Render the basic selected-node inspector.
-         *
-         * @private
-         * @returns {void}
-         */
-        _renderInspector() {
-            if (!this.inspector) {
-                return;
-            }
-
-            const nodeId = this._selectedNodeId;
-            const graphConfig = this._draftGraphConfig || {};
-            const nodeConfig = graphConfig.nodes && graphConfig.nodes[nodeId];
-
-            if (!nodeId || !nodeConfig) {
-                this.inspector.innerHTML = [
-                    this._renderInspectorHeaderHtml(),
-                    '<div class="fr-module-graph-editor__empty-state">No module node selected.</div>',
-                    '<div class="fr-module-graph-editor__diagnostics"></div>'
-                ].join("");
-                this._renderDiagnostics();
-                this._bindInspectorToggle();
-                return;
-            }
-
-            const ModuleClass = this._getModuleClass(nodeConfig.type);
-            const name = ModuleClass && typeof ModuleClass.name === "function" ? ModuleClass.name() : nodeConfig.type;
-            const description = ModuleClass && typeof ModuleClass.description === "function" ? ModuleClass.description() : "";
-
-            this.inspector.innerHTML = [
-                this._renderInspectorHeaderHtml(),
-                '<div class="fr-module-graph-editor__field">',
-                '<label for="fr-module-graph-editor-label">Label</label>',
-                `<input id="fr-module-graph-editor-label" class="fr-module-graph-editor__label-input" type="text" value="${this._escapeHtml(this._getEditorNodeLabel(nodeId) || name || nodeId)}">`,
-                '</div>',
-                '<div class="fr-module-graph-editor__field">',
-                '<label>Node id</label>',
-                `<code>${this._escapeHtml(nodeId)}</code>`,
-                '</div>',
-                '<div class="fr-module-graph-editor__field">',
-                '<label>Module type</label>',
-                `<code>${this._escapeHtml(nodeConfig.type || "unknown")}</code>`,
-                '</div>',
-                description ? `<p class="fr-module-graph-editor__description">${this._escapeHtml(description)}</p>` : "",
-                this._renderSourceChannelInspectorHtml(nodeId, nodeConfig, ModuleClass),
-                this._renderControlInspectorHtml(nodeId, nodeConfig, ModuleClass),
-                '<button type="button" class="fr-module-graph-editor__danger-button">Remove node</button>',
-                '<div class="fr-module-graph-editor__diagnostics"></div>'
-            ].join("");
-
-            this._renderDiagnostics();
-
-            this._bindInspectorToggle();
-
-            const labelInput = this.inspector.querySelector(".fr-module-graph-editor__label-input");
-
-            if (labelInput) {
-                labelInput.addEventListener("change", () => {
-                    this.setNodeLabel(nodeId, labelInput.value);
-                });
-            }
-
-            const removeButton = this.inspector.querySelector(".fr-module-graph-editor__danger-button");
-
-            if (removeButton) {
-                removeButton.addEventListener("click", () => {
-                    this.removeModuleNode(nodeId);
-                });
-            }
-
-            this._bindSourceChannelInspectorEvents(nodeId);
-            this._bindControlInspectorEvents(nodeId);
-        }
-
-        /**
          * Render the Inspector panel header.
          *
          * @private
@@ -2171,7 +2188,7 @@
                 return;
             }
 
-            const diagnostics = this._diagnostics.filter((diagnostic) => diagnostic && diagnostic.severity !== "info");
+            const diagnostics = this._diagnostics;
 
             if (!diagnostics.length) {
                 target.innerHTML = '<div class="fr-module-graph-editor__diagnostic fr-module-graph-editor__diagnostic--ok">No graph diagnostics.</div>';
@@ -2179,15 +2196,11 @@
             }
 
             target.innerHTML = diagnostics.map((diagnostic) => {
-                const severity = diagnostic.severity || "warning";
-                const path = Array.isArray(diagnostic.path) && diagnostic.path.length ?
-                    `<code>${this._escapeHtml(this._formatDiagnosticPath(diagnostic.path))}</code>` :
-                    "";
+                const severity = diagnostic.severity;
 
                 return [
                     `<div class="fr-module-graph-editor__diagnostic fr-module-graph-editor__diagnostic--${this._escapeHtml(severity)}" data-node-id="${this._escapeHtml(diagnostic.nodeId || "")}">`,
                     `<div class="fr-module-graph-editor__diagnostic-code">${this._escapeHtml(diagnostic.code || "diagnostic")}</div>`,
-                    path ? `<div class="fr-module-graph-editor__diagnostic-path">${path}</div>` : "",
                     `<div>${this._escapeHtml(diagnostic.message || "Graph diagnostic.")}</div>`,
                     '</div>'
                 ].join("");
@@ -2206,9 +2219,9 @@
                     const node = this._liteNodesById[nodeId];
 
                     if (node && this.graphCanvas && typeof this.graphCanvas.selectNode === "function") {
-                        this._selectedNodeId = nodeId;
+                        this._selectedModuleId = nodeId;
                         this.graphCanvas.selectNode(node);
-                        this._renderInspector();
+                        this._renderModuleInspector();
                     }
                 });
             }
@@ -2295,6 +2308,211 @@
         }
 
         /**
+         * Render parameter editors for the selected module node.
+         *
+         * @private
+         * @param {typeof OpenSeadragon.FlexRenderer.ShaderModule} ModuleClass - Registered module class.
+         * @param {object} moduleConfig - Module config.
+         * @returns {string} Parameters Inspector HTML.
+         */
+        _renderParamsInspectorHtml(ModuleClass, moduleConfig) {
+            const paramSchemas = ModuleClass.paramSchemas();
+
+            const params = moduleConfig.params || {};
+
+            const rows = [];
+
+            for (const paramName in paramSchemas) {
+                const paramSchema = paramSchemas[paramName] || {};
+                const rawValue = params[paramName];
+
+                rows.push(this._renderParamEditorHtml(paramName, paramSchema, rawValue));
+            }
+
+            if (rows.length === 0) {
+                return "";
+            }
+
+            return [
+                '<div class="fr-module-graph-editor__inspector-group fr-module-graph-editor__inspector-group--params">',
+                '<div class="fr-module-graph-editor__inspector-subtitle">Parameters</div>',
+                rows.join(""),
+                '</div>'
+            ].join("");
+        }
+
+        /**
+         * Render one parameter editor.
+         *
+         * @private
+         * @param {string} paramName - Module parameter name.
+         * @param {ParamSchema} paramSchema - Module parameter schema.
+         * @param {*} rawValue - Raw parameter value.
+         * @returns {string} Parameter editor HTML.
+         */
+        _renderParamEditorHtml(paramName, paramSchema, rawValue) {
+            const title = paramSchema.title || paramName;
+            const description = paramSchema.description;
+            const type = paramSchema.type;
+
+            switch (type) {
+                case "boolean": {
+                    const defaultValue = paramSchema.default !== undefined ? paramSchema.default : false;
+                    const value = typeof rawValue === "boolean" ? rawValue : defaultValue;
+
+                    return [
+                        `<fieldset class="fr-module-graph-editor__param" data-param-name="${this._escapeHtml(paramName)}" data-param-type="boolean">`,
+                            `<legend>${this._escapeHtml(title)}</legend>`,
+                            description ? `<p class="fr-module-graph-editor__param-description">${this._escapeHtml(description)}</p>` : "",
+                            '<label class="fr-module-graph-editor__param-row">',
+                                `<span>${this._escapeHtml(paramName)}</span>`,
+                                `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" type="checkbox" ${value ? 'checked' : ''}>`,
+                            '</label>',
+                        `</fieldset>`,
+                    ].join("");
+                }
+
+                case "integer": {
+                    const defaultValue = paramSchema.default !== undefined ? paramSchema.default : 0;
+                    const value = Number.isInteger(rawValue) ? rawValue : defaultValue;
+
+                    return [
+                        `<fieldset class="fr-module-graph-editor__param" data-param-name="${this._escapeHtml(paramName)}" data-param-type="integer">`,
+                            `<legend>${this._escapeHtml(title)}</legend>`,
+                            description ? `<p class="fr-module-graph-editor__param-description">${this._escapeHtml(description)}</p>` : "",
+                            '<label class="fr-module-graph-editor__param-row">',
+                                `<span>${this._escapeHtml(paramName)}</span>`,
+                                `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" type="number" step="1" value="${value}">`,
+                            '</label>',
+                        `</fieldset>`,
+                    ].join("");
+                }
+
+                case "number": {
+                    const defaultValue = paramSchema.default !== undefined ? paramSchema.default : 0;
+                    const value = Number.isFinite(rawValue) ? rawValue : defaultValue;
+
+                    return [
+                        `<fieldset class="fr-module-graph-editor__param" data-param-name="${this._escapeHtml(paramName)}" data-param-type="number">`,
+                            `<legend>${this._escapeHtml(title)}</legend>`,
+                            description ? `<p class="fr-module-graph-editor__param-description">${this._escapeHtml(description)}</p>` : "",
+                            '<label class="fr-module-graph-editor__param-row">',
+                                `<span>${this._escapeHtml(paramName)}</span>`,
+                                `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" type="number" value="${value}">`,
+                            '</label>',
+                        `</fieldset>`,
+                    ].join("");
+                }
+
+                case "string": {
+                    const defaultValue = paramSchema.default !== undefined ? paramSchema.default : "";
+                    const value = Number.isFinite(rawValue) ? rawValue : defaultValue;
+
+                    return [
+                        `<fieldset class="fr-module-graph-editor__param" data-param-name="${this._escapeHtml(paramName)}" data-param-type="string">`,
+                            `<legend>${this._escapeHtml(title)}</legend>`,
+                            description ? `<p class="fr-module-graph-editor__param-description">${this._escapeHtml(description)}</p>` : "",
+                            '<label class="fr-module-graph-editor__param-row">',
+                                `<span>${this._escapeHtml(paramName)}</span>`,
+                                `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" type="text" value="${value}">`,
+                            '</label>',
+                        `</fieldset>`,
+                    ].join("");
+                }
+
+                case "array": {
+                    const defaultValue = paramSchema.default !== undefined ? paramSchema.default : [];
+                    const value = Array.isArray(rawValue) ? rawValue : defaultValue;
+
+                    const itemSchema = paramSchema.itemSchema;
+
+                    return [
+                        `<fieldset class="fr-module-graph-editor__param" data-param-name="${this._escapeHtml(paramName)}" data-param-type="array">`,
+                            `<legend>${this._escapeHtml(title)}</legend>`,
+                            description ? `<p class="fr-module-graph-editor__param-description">${this._escapeHtml(description)}</p>` : "",
+                            `<div class="fr-module-graph-editor__param-array">`,
+                                value.map((rawItemValue, index) => this._renderArrayParamItemEditorHtml(paramName, itemSchema, rawItemValue, index)).join(""),
+                            `</div>`,
+                            `<button type="button" class="fr-module-graph-editor__param-array-item-add" data-param-name="${this._escapeHtml(paramName)}">Add item</button>`,
+                        `</fieldset>`,
+                    ].join("");
+                }
+            }
+
+            return "";
+        }
+
+        /**
+         * Render one array parameter item editor.
+         *
+         * @private
+         * @param {string} paramName - Module array parameter name.
+         * @param {ArrayParamItemSchema} itemSchema - Module array parameter item schema.
+         * @param {*} rawItemValue - Raw array parameter item value.
+         * @param {number} index - Index within an array parameter.
+         * @returns {string} Array parameter item editor HTML.
+         */
+        _renderArrayParamItemEditorHtml(paramName, itemSchema, rawItemValue, index) {
+            const type = itemSchema.type;
+
+            switch (type) {
+                case "boolean": {
+                    const defaultValue = itemSchema.default !== undefined ? itemSchema.default : false;
+                    const value = typeof rawItemValue === "boolean" ? rawItemValue : defaultValue;
+
+                    return [
+                        '<label class="fr-module-graph-editor__param-row">',
+                            `<span>${this._escapeHtml(paramName)}[${index}]</span>`,
+                            `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" type="checkbox" ${value ? 'checked' : ''}>`,
+                            `<button type="button" class="fr-module-graph-editor__param-row-remove" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" title="Remove item">×</button>`,
+                        '</label>',
+                    ].join("");
+                }
+
+                case "integer": {
+                    const defaultValue = itemSchema.default !== undefined ? itemSchema.default : 0;
+                    const value = Number.isInteger(rawItemValue) ? rawItemValue : defaultValue;
+
+                    return [
+                        '<label class="fr-module-graph-editor__param-row">',
+                            `<span>${this._escapeHtml(paramName)}[${index}]</span>`,
+                            `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" type="number" step="1" value="${value}">`,
+                            `<button type="button" class="fr-module-graph-editor__param-row-remove" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" title="Remove item">×</button>`,
+                        '</label>',
+                    ].join("");
+                }
+
+                case "number": {
+                    const defaultValue = itemSchema.default !== undefined ? itemSchema.default : 0;
+                    const value = Number.isFinite(rawItemValue) ? rawItemValue : defaultValue;
+
+                    return [
+                        '<label class="fr-module-graph-editor__param-row">',
+                            `<span>${this._escapeHtml(paramName)}[${index}]</span>`,
+                            `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" type="number" value="${value}">`,
+                            `<button type="button" class="fr-module-graph-editor__param-row-remove" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" title="Remove item">×</button>`,
+                        '</label>',
+                    ].join("");
+                }
+
+                case "string": {
+                    const defaultValue = itemSchema.default !== undefined ? itemSchema.default : "";
+                    const value = Number.isFinite(rawItemValue) ? rawItemValue : defaultValue;
+
+                    return [
+                        '<label class="fr-module-graph-editor__param-row">',
+                            `<span>${this._escapeHtml(paramName)}[${index}]</span>`,
+                            `<input class="fr-module-graph-editor__param-input" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" type="text" value="${value}">`,
+                            `<button type="button" class="fr-module-graph-editor__param-row-remove" data-param-name="${this._escapeHtml(paramName)}" data-param-array-item-index="${index}" title="Remove item">×</button>`,
+                        '</label>',
+                    ].join("");
+                }
+            }
+
+            return "";
+        }
+
+        /**
          * Render selected-node control editing markup.
          *
          * @private
@@ -2304,7 +2522,7 @@
          * @returns {string} Control editor HTML.
          */
         _renderControlInspectorHtml(nodeId, nodeConfig, ModuleClass) {
-            const controls = ModuleClass && ModuleClass.defaultControls ? ModuleClass.defaultControls : {};
+            const controls = ModuleClass && ModuleClass.defaultControls ? ModuleClass.defaultControlConfigs : {};
             const controlNames = Object.keys(controls).filter((controlName) => {
                 return controls[controlName] && controls[controlName] !== false;
             });
@@ -2342,97 +2560,6 @@
                         '</fieldset>'
                     ].join("");
                 })
-            ].join("");
-        }
-
-        /**
-         * Render source-channel parameter controls for the selected module node.
-         *
-         * @private
-         * @param {string} nodeId - Selected module node id.
-         * @param {object} nodeConfig - Selected module node config.
-         * @param {?Function} ModuleClass - Registered module class.
-         * @returns {string} Source-channel Inspector HTML.
-         */
-        _renderSourceChannelInspectorHtml(nodeId, nodeConfig, ModuleClass) {
-            if (!ModuleClass || typeof ModuleClass.sourceChannelParams !== "function") {
-                return "";
-            }
-
-            const descriptors = ModuleClass.sourceChannelParams();
-
-            if (!descriptors || typeof descriptors !== "object") {
-                return "";
-            }
-
-            const params = nodeConfig.params || {};
-            const rows = [];
-
-            for (const paramName in descriptors) {
-                const descriptor = descriptors[paramName] || {};
-                const mode = descriptor.mode || "single";
-                const title = descriptor.title || paramName;
-                const description = descriptor.description || "";
-
-                if (mode === "list") {
-                    const values = Array.isArray(params[paramName]) && params[paramName].length ?
-                        params[paramName] :
-                        [0];
-
-                    rows.push([
-                        `<fieldset class="fr-module-graph-editor__source-channel" data-source-channel-param="${this._escapeHtml(paramName)}" data-source-channel-mode="list">`,
-                        `<legend>${this._escapeHtml(title)}</legend>`,
-                        description ? `<p class="fr-module-graph-editor__source-channel-description">${this._escapeHtml(description)}</p>` : "",
-                        `<div class="fr-module-graph-editor__source-channel-list">`,
-                        values.map((value, index) => this._renderSourceChannelIndexField(paramName, value, index)).join(""),
-                        `</div>`,
-                        `<button type="button" class="fr-module-graph-editor__source-channel-add" data-source-channel-param="${this._escapeHtml(paramName)}">Add channel</button>`,
-                        `</fieldset>`
-                    ].join(""));
-                    continue;
-                }
-
-                const value = Number.isFinite(Number(params[paramName])) ? Number(params[paramName]) : 0;
-
-                rows.push([
-                    `<fieldset class="fr-module-graph-editor__source-channel" data-source-channel-param="${this._escapeHtml(paramName)}" data-source-channel-mode="single">`,
-                    `<legend>${this._escapeHtml(title)}</legend>`,
-                    description ? `<p class="fr-module-graph-editor__source-channel-description">${this._escapeHtml(description)}</p>` : "",
-                    this._renderSourceChannelIndexField(paramName, value, 0),
-                    `</fieldset>`
-                ].join(""));
-            }
-
-            if (!rows.length) {
-                return "";
-            }
-
-            return [
-                '<div class="fr-module-graph-editor__inspector-group fr-module-graph-editor__inspector-group--source-channels">',
-                '<div class="fr-module-graph-editor__inspector-subtitle">Source channels</div>',
-                rows.join(""),
-                '</div>'
-            ].join("");
-        }
-
-        /**
-         * Render one numeric source-channel index field.
-         *
-         * @private
-         * @param {string} paramName - Module param name.
-         * @param {*} value - Current channel index value.
-         * @param {number} index - Index within the list param.
-         * @returns {string} Field HTML.
-         */
-        _renderSourceChannelIndexField(paramName, value, index) {
-            const numericValue = Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : 0;
-
-            return [
-                '<label class="fr-module-graph-editor__source-channel-row">',
-                `<span>${this._escapeHtml(paramName)}${index > 0 ? ` [${index}]` : ""}</span>`,
-                `<input class="fr-module-graph-editor__source-channel-input" data-source-channel-param="${this._escapeHtml(paramName)}" data-source-channel-index="${index}" type="number" min="0" step="1" value="${numericValue}">`,
-                `<button type="button" class="fr-module-graph-editor__source-channel-remove" data-source-channel-param="${this._escapeHtml(paramName)}" data-source-channel-index="${index}" title="Remove channel">×</button>`,
-                '</label>'
             ].join("");
         }
 
@@ -2520,33 +2647,33 @@
          * @returns {void}
          */
         _bindSourceChannelInspectorEvents(nodeId) {
-            const fields = this.inspector.querySelectorAll(".fr-module-graph-editor__source-channel-input");
+            const fields = this.inspector.querySelectorAll(".fr-module-graph-editor__param-input");
 
             for (const field of fields) {
                 field.addEventListener("change", () => {
-                    const paramName = field.getAttribute("data-source-channel-param");
-                    const index = Number(field.getAttribute("data-source-channel-index"));
+                    const paramName = field.getAttribute("data-param-name");
+                    const index = Number(field.getAttribute("data-param-array-item-index"));
 
                     this._setSourceChannelParamFromInspector(nodeId, paramName, index, field.value);
                 });
             }
 
-            const addButtons = this.inspector.querySelectorAll(".fr-module-graph-editor__source-channel-add");
+            const addButtons = this.inspector.querySelectorAll(".fr-module-graph-editor__param-array-item-add");
 
             for (const button of addButtons) {
                 button.addEventListener("click", () => {
-                    const paramName = button.getAttribute("data-source-channel-param");
+                    const paramName = button.getAttribute("data-param-name");
 
                     this._appendSourceChannelParamFromInspector(nodeId, paramName);
                 });
             }
 
-            const removeButtons = this.inspector.querySelectorAll(".fr-module-graph-editor__source-channel-remove");
+            const removeButtons = this.inspector.querySelectorAll(".fr-module-graph-editor__param-row-remove");
 
             for (const button of removeButtons) {
                 button.addEventListener("click", () => {
-                    const paramName = button.getAttribute("data-source-channel-param");
-                    const index = Number(button.getAttribute("data-source-channel-index"));
+                    const paramName = button.getAttribute("data-param-name");
+                    const index = Number(button.getAttribute("data-param-array-item-index"));
 
                     this._removeSourceChannelParamFromInspector(nodeId, paramName, index);
                 });
@@ -2681,18 +2808,18 @@
                 reason === "source-channel-add" ||
                 reason === "source-channel-remove";
 
-            this._selectedNodeId = nodeId;
+            this._selectedModuleId = nodeId;
             this.analyze();
 
             if (shouldRebuildGraph) {
                 this._renderDraftGraph();
 
                 if (this._liteNodesById[nodeId] && this.graphCanvas && typeof this.graphCanvas.selectNode === "function") {
-                    this._selectedNodeId = nodeId;
+                    this._selectedModuleId = nodeId;
                     this.graphCanvas.selectNode(this._liteNodesById[nodeId]);
                 }
             } else {
-                this._renderInspector();
+                this._renderModuleInspector();
 
                 if (this.graphCanvas && typeof this.graphCanvas.draw === "function") {
                     this.graphCanvas.draw(true, true);
@@ -2824,7 +2951,7 @@
          * @returns {boolean} True when the field should be visible.
          */
         _shouldShowControlField(params, fieldName) {
-            return Object.prototype.hasOwnProperty.call(params, fieldName);
+            return Object.hasOwn(params, fieldName);
         }
 
         /**
@@ -2861,15 +2988,11 @@
          *
          * @private
          * @param {string} type - Module type.
-         * @returns {Function|null} Module class, if registered.
+         * @returns {typeof OpenSeadragon.FlexRenderer.ShaderModule | null} Module class, if registered.
          */
         _getModuleClass(type) {
             if (!type || !this.moduleRegistry) {
                 return null;
-            }
-
-            if (typeof this.moduleRegistry.get === "function") {
-                return this.moduleRegistry.get(type) || null;
             }
 
             if (typeof this.moduleRegistry.get === "function") {
@@ -2908,119 +3031,6 @@
         }
 
         /**
-         * Return compact default params for a newly added module.
-         *
-         * @private
-         * @param {Function} ModuleClass - ShaderModule class.
-         * @returns {object} Default node params.
-         */
-        _getDefaultModuleParams(ModuleClass) {
-            const controls = ModuleClass.defaultControls || {};
-            const params = {};
-
-            for (const controlName of Object.keys(controls)) {
-                const control = controls[controlName];
-
-                if (!control || control === false || !control.default || typeof control.default !== "object") {
-                    continue;
-                }
-
-                if (Object.prototype.hasOwnProperty.call(control.default, "default")) {
-                    params[controlName] = this._cloneJsonValue(control.default.default);
-                }
-            }
-
-            return params;
-        }
-
-        /**
-         * Clone a JSON-compatible value used in node params.
-         *
-         * @private
-         * @param {*} value - Value to clone.
-         * @returns {*} Cloned value.
-         */
-        _cloneJsonValue(value) {
-            if (value === undefined || value === null) {
-                return value;
-            }
-
-            if (Array.isArray(value)) {
-                return value.map(item => this._cloneJsonValue(item));
-            }
-
-            if (typeof value === "object") {
-                return $.extend(true, {}, value);
-            }
-
-            return value;
-        }
-
-        /**
-         * Return static module port declarations.
-         *
-         * @private
-         * @param {?Function} ModuleClass - Module class.
-         * @param {"inputs"|"outputs"} direction - Static port method name.
-         * @returns {object} Port declarations.
-         */
-        _getStaticPortMap(ModuleClass, direction) {
-            if (!ModuleClass || typeof ModuleClass[direction] !== "function") {
-                return {};
-            }
-
-            const ports = ModuleClass[direction]();
-
-            return ports && typeof ports === "object" && !Array.isArray(ports) ? ports : {};
-        }
-
-        /**
-         * Return a LiteGraph-compatible port type label.
-         *
-         * @private
-         * @param {object|string} port - Port descriptor.
-         * @returns {string} Port type label.
-         */
-        _getPortType(port) {
-            if (!port) {
-                return "*";
-            }
-
-            if (typeof port === "string") {
-                return port;
-            }
-
-            if (Array.isArray(port.type)) {
-                return "*";
-            }
-
-            return port.type || "*";
-        }
-
-        /**
-         * Return a port type name to be displayed.
-         *
-         * @private
-         * @param {object | string} port - Port descriptor.
-         * @returns {string} Port type label.
-         */
-        _getPortTypeName(port) {
-            if (!port) {
-                return "*";
-            }
-
-            if (typeof port === "string") {
-                return port;
-            }
-
-            if (Array.isArray(port.type)) {
-                return port.type.join(" | ");
-            }
-
-            return port.type || "*";
-        }
-
-        /**
          * Return saved or fallback node position.
          *
          * @private
@@ -3051,7 +3061,7 @@
          * @param {number} [options.y] - Explicit graph-space y position.
          * @returns {{x: number, y: number}} Initial position.
          */
-        _getInitialAddedNodePosition(options = {}) {
+        _getNewNodePosition(options = {}) {
             if (Number.isFinite(options.x) && Number.isFinite(options.y)) {
                 return {
                     x: options.x,
@@ -3069,8 +3079,8 @@
                 };
             }
 
-            const count = this._draftGraphConfig && this._draftGraphConfig.nodes ?
-                Object.keys(this._draftGraphConfig.nodes).length :
+            const count = this._draftGraphConfig && this._draftGraphConfig.modules ?
+                Object.keys(this._draftGraphConfig.modules).length :
                 0;
 
             return this._getNodePosition(undefined, count);
@@ -3110,7 +3120,7 @@
          */
         _getEditorNodeLabel(nodeId) {
             const editor = this._draftGraphConfig && this._draftGraphConfig.editor;
-            const nodes = editor && editor.nodes;
+            const nodes = editor && editor.modules;
             const node = nodes && nodes[nodeId];
 
             return node && typeof node.label === "string" ? node.label : null;
@@ -3130,6 +3140,30 @@
             }
 
             return slots.findIndex(slot => slot && slot.name === name);
+        }
+
+        /**
+         * Clone a graph config for draft-state isolation.
+         *
+         * @private
+         * @param {object} graphConfig - Graph config to clone.
+         * @returns {object} Cloned graph config.
+         */
+        _cloneGraphConfig(graphConfig) {
+            return $.extend(true, {}, graphConfig || {});
+        }
+
+        /**
+         * Throw when the editor is no longer usable.
+         *
+         * @private
+         * @returns {void}
+         * @throws {Error} Thrown when destroy has already completed.
+         */
+        _assertNotDestroyed() {
+            if (this._destroyed) {
+                throw new Error("ShaderModuleGraphEditor has been destroyed.");
+            }
         }
 
         /**
@@ -3199,14 +3233,13 @@
     background: #202020;
     color: #d1d5db;
     font-size: 11px;
-    writing-mode: vertical-rl;
-    text-orientation: mixed;
+    writing-mode: sideways-rl;
     cursor: pointer;
     opacity: 0;
     pointer-events: none;
 }
 
-.fr-module-graph-editor__canvas {
+.fr-module-graph-editor__canvas-host {
     grid-column: 3;
 }
 
@@ -3270,8 +3303,7 @@
     background: #202020;
     color: #d1d5db;
     font-size: 11px;
-    writing-mode: vertical-rl;
-    text-orientation: mixed;
+    writing-mode: sideways-lr;
     cursor: pointer;
     opacity: 0;
     pointer-events: none;
@@ -3333,14 +3365,14 @@
     grid-template-columns: 0 28px minmax(300px, 1fr) 28px 0;
 }
 
-.fr-module-graph-editor__canvas {
+.fr-module-graph-editor__canvas-host {
     position: relative;
     min-width: 0;
     min-height: 0;
     background: #161616;
 }
 
-.fr-module-graph-editor__litegraph-canvas {
+.fr-module-graph-editor__canvas {
     display: block;
 }
 
@@ -3584,33 +3616,29 @@
     cursor: pointer;
 }
 
-.fr-module-graph-editor__source-channel[data-source-channel-mode="single"] .fr-module-graph-editor__source-channel-remove {
-    display: none;
-}
-
-.fr-module-graph-editor__inspector-group--source-channels {
+.fr-module-graph-editor__inspector-group--params {
     margin-top: 10px;
 }
 
-.fr-module-graph-editor__source-channel {
+.fr-module-graph-editor__param {
     margin: 0 0 8px 0;
     padding: 8px;
     border: 1px solid #374151;
 }
 
-.fr-module-graph-editor__source-channel legend {
+.fr-module-graph-editor__param legend {
     padding: 0 4px;
     font-size: 12px;
     color: #d1d5db;
 }
 
-.fr-module-graph-editor__source-channel-description {
+.fr-module-graph-editor__param-description {
     margin: 0 0 6px 0;
     font-size: 11px;
     color: #9ca3af;
 }
 
-.fr-module-graph-editor__source-channel-row {
+.fr-module-graph-editor__param-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 72px 24px;
     align-items: center;
@@ -3619,41 +3647,17 @@
     font-size: 12px;
 }
 
-.fr-module-graph-editor__source-channel-input {
+.fr-module-graph-editor__param-input {
     width: 100%;
     box-sizing: border-box;
 }
 
-.fr-module-graph-editor__source-channel-add,
-.fr-module-graph-editor__source-channel-remove {
+.fr-module-graph-editor__param-array-item-add,
+.fr-module-graph-editor__param-row-remove {
     font-size: 11px;
 }
 `;
             document.head.appendChild(style);
-        }
-
-        /**
-         * Clone a graph config for draft-state isolation.
-         *
-         * @private
-         * @param {object} graphConfig - Graph config to clone.
-         * @returns {object} Cloned graph config.
-         */
-        _cloneGraphConfig(graphConfig) {
-            return $.extend(true, {}, graphConfig || {});
-        }
-
-        /**
-         * Throw when the editor is no longer usable.
-         *
-         * @private
-         * @returns {void}
-         * @throws {Error} Thrown when destroy has already completed.
-         */
-        _assertNotDestroyed() {
-            if (this._destroyed) {
-                throw new Error("ShaderModuleGraphEditor has been destroyed.");
-            }
         }
     };
 

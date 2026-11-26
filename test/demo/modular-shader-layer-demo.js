@@ -1,71 +1,38 @@
 /**
- * Default graph used by the modular ShaderLayer demo and tests.
- *
- * @type {object}
- */
-const DEFAULT_MODULAR_GRAPH = Object.freeze({
-    nodes: {
-        src: {
-            type: "sample-source-channel",
-            params: {
-                sourceIndex: 0,
-                channelIndex: 0
-            }
-        },
-        threshold: {
-            type: "threshold-mask",
-            inputs: {
-                value: "src.value"
-            },
-            params: {
-                threshold: 0.5
-            }
-        },
-        colorize: {
-            type: "colorize",
-            inputs: {
-                value: "src.value",
-                alpha: "threshold.mask"
-            },
-            params: {
-                color: "#00ffff"
-            }
-        }
-    },
-    output: "colorize.color"
-});
-
-/**
- * Return a mutable clone of the default graph.
- *
- * @returns {object} Mutable default graph clone.
- */
-function createDefaultModularGraph() {
-    return JSON.parse(JSON.stringify(DEFAULT_MODULAR_GRAPH));
-}
-
-
-/**
  * Preset modular ShaderLayer configurations available in the demo.
  *
- * Each preset changes only the single modular layer's display name and
- * params.graph. The currently selected image source is preserved.
- *
- * @type {object[]}
+ * @type {Array<object>}
  */
-const MODULAR_SHADER_PRESETS = Object.freeze([
+const MODULAR_SHADER_LAYER_PRESETS = Object.freeze([
+    {
+        id: "default",
+        label: "Identity",
+        name: "Modular Identity",
+        graph: {
+            nodes: {
+                src: {
+                    type: "sample-source-channels",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0, 1, 2, 3],
+                    },
+                },
+            },
+            output: "src.value",
+        },
+    },
     {
         id: "single-channel",
-        label: "Single channel tint",
-        name: "Modular single channel",
+        label: "Single Channel Tint",
+        name: "Modular Single Channel Tint",
         description: "Samples one scalar channel, tints it with a configurable color, and uses the same scalar as alpha.",
         graph: {
             nodes: {
                 src: {
-                    type: "sample-source-channel",
+                    type: "sample-source-channels",
                     params: {
                         sourceIndex: 0,
-                        channelIndex: 0
+                        channelIndex: [0],
                     }
                 },
                 colorize: {
@@ -74,7 +41,7 @@ const MODULAR_SHADER_PRESETS = Object.freeze([
                         value: "src.value",
                         alpha: "src.value"
                     },
-                    params: {
+                    controls: {
                         color: "#ff00ff"
                     }
                 }
@@ -83,11 +50,30 @@ const MODULAR_SHADER_PRESETS = Object.freeze([
         }
     },
     {
-        id: "heatmap-threshold",
-        label: "Heatmap threshold",
+        id: "heatmap",
+        label: "Heatmap",
         name: "Modular heatmap",
-        description: "Samples one scalar channel, thresholds it into a visibility mask, and colorizes visible values.",
-        graph: createDefaultModularGraph()
+        graph: {
+            nodes: {
+                src: {
+                    type: "sample-source-channels",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0, 1, 2, 3],
+                    },
+                },
+                heatmap: {
+                    type: "heatmap",
+                    inputs: {
+                        value: "src.value",
+                    },
+                    controls: {
+                        color: "#00ffff",
+                    }
+                }
+            },
+            output: "heatmap.color",
+        }
     },
     {
         id: "global-threshold",
@@ -675,13 +661,12 @@ IMAGE_SOURCES.forEach((source) => {
 
 let shaderLayerConfig = {
     [MODULAR_SHADER_ID]: {
-        name: "Modular heatmap",
         type: "modular",
         visible: 1,
         fixed: false,
         tiledImages: [0],
         params: {
-            graph: createDefaultModularGraph(),
+            graph: MODULAR_SHADER_LAYER_PRESETS[0].graph,
         },
         cache: {},
     },
@@ -692,7 +677,7 @@ let shaderLayerOrder = [MODULAR_SHADER_ID];
 let pendingGraphText = null;
 let modularConfigDiagnostics = [];
 let modularConfigAnalysis = null;
-let selectedShaderPresetId = "heatmap-threshold";
+let selectedShaderPresetId = "default";
 let moduleGraphEditor = null;
 let moduleGraphPreviewDrawer = null;
 
@@ -910,7 +895,7 @@ function renderShaderPresetOptions() {
 
     return `
         <option value="${CUSTOM_SHADER_PRESET_ID}" ${customSelected}>Custom / manual JSON</option>
-        ${MODULAR_SHADER_PRESETS.map((preset) => {
+        ${MODULAR_SHADER_LAYER_PRESETS.map((preset) => {
         const selected = preset.id === selectedShaderPresetId ? "selected" : "";
 
         return `
@@ -929,7 +914,7 @@ function renderShaderPresetOptions() {
  * @returns {object|undefined} Matching preset.
  */
 function getShaderPreset(id) {
-    return MODULAR_SHADER_PRESETS.find((preset) => preset.id === id);
+    return MODULAR_SHADER_LAYER_PRESETS.find((preset) => preset.id === id);
 }
 
 function renderImageIndexOptions(selectedIndex) {
@@ -1010,7 +995,7 @@ function applyShaderLayerPreset(presetId) {
 
     const shaderConfig = shaderLayerConfig[MODULAR_SHADER_ID];
 
-    const graph = cloneJson(preset.graph);
+    const graph = preset.graph;
     const result = analyzeGraphConfig(graph);
     const hasErrors = result.diagnostics.some((diagnostic) => diagnostic.severity === "error");
 
@@ -1039,7 +1024,7 @@ function applyShaderLayerPreset(presetId) {
 }
 
 function resetDefaultGraph() {
-    applyShaderLayerPreset("heatmap-threshold");
+    applyShaderLayerPreset("default");
 }
 
 /**
@@ -1305,12 +1290,12 @@ function runModuleGraphEditorSmokeTest() {
         );
 
         if (moduleGraphEditor.graphCanvas && moduleGraphEditor._liteNodesById && moduleGraphEditor._liteNodesById.sample_source_channel_smoke) {
-            moduleGraphEditor._selectedNodeId = "sample_source_channel_smoke";
+            moduleGraphEditor._selectedModuleId = "sample_source_channel_smoke";
             moduleGraphEditor.graphCanvas.selectNode(moduleGraphEditor._liteNodesById.sample_source_channel_smoke);
-            moduleGraphEditor._renderInspector();
+            moduleGraphEditor._renderModuleInspector();
 
             const channelInput = moduleGraphEditor.inspector &&
-                moduleGraphEditor.inspector.querySelector('.fr-module-graph-editor__source-channel-input[data-source-channel-param="channelIndex"]');
+                moduleGraphEditor.inspector.querySelector('.fr-module-graph-editor__param-input[data-param-name="channelIndex"]');
 
             assert(
                 !!channelInput,
@@ -1333,10 +1318,10 @@ function runModuleGraphEditorSmokeTest() {
                 );
 
                 assert(
-                    moduleGraphEditor._selectedNodeId === "sample_source_channel_smoke",
+                    moduleGraphEditor._selectedModuleId === "sample_source_channel_smoke",
                     "Scalar channelIndex edit keeps the source sampler selected.",
                     {
-                        selectedNodeId: moduleGraphEditor._selectedNodeId
+                        selectedNodeId: moduleGraphEditor._selectedModuleId
                     }
                 );
             }
@@ -1385,12 +1370,12 @@ function runModuleGraphEditorSmokeTest() {
         );
 
         if (moduleGraphEditor.graphCanvas && moduleGraphEditor._liteNodesById && moduleGraphEditor._liteNodesById.sample_source_channels_smoke) {
-            moduleGraphEditor._selectedNodeId = "sample_source_channels_smoke";
+            moduleGraphEditor._selectedModuleId = "sample_source_channels_smoke";
             moduleGraphEditor.graphCanvas.selectNode(moduleGraphEditor._liteNodesById.sample_source_channels_smoke);
-            moduleGraphEditor._renderInspector();
+            moduleGraphEditor._renderModuleInspector();
 
             const channelInputs = moduleGraphEditor.inspector ?
-                moduleGraphEditor.inspector.querySelectorAll('.fr-module-graph-editor__source-channel-input[data-source-channel-param="channelIndexes"]') :
+                moduleGraphEditor.inspector.querySelectorAll('.fr-module-graph-editor__param-input[data-param-name="channelIndexes"]') :
                 [];
 
             assert(
@@ -1418,7 +1403,7 @@ function runModuleGraphEditorSmokeTest() {
             }
 
             const addButton = moduleGraphEditor.inspector &&
-                moduleGraphEditor.inspector.querySelector('.fr-module-graph-editor__source-channel-add[data-source-channel-param="channelIndexes"]');
+                moduleGraphEditor.inspector.querySelector('.fr-module-graph-editor__param-array-item-add[data-param-name="channelIndexes"]');
 
             assert(
                 !!addButton,
@@ -1439,7 +1424,7 @@ function runModuleGraphEditorSmokeTest() {
             }
 
             const removeButton = moduleGraphEditor.inspector &&
-                moduleGraphEditor.inspector.querySelector('.fr-module-graph-editor__source-channel-remove[data-source-channel-param="channelIndexes"][data-source-channel-index="3"]');
+                moduleGraphEditor.inspector.querySelector('.fr-module-graph-editor__param-row-remove[data-param-name="channelIndexes"][data-param-array-item-index="3"]');
 
             if (removeButton) {
                 removeButton.click();
@@ -2051,9 +2036,8 @@ function renderGraphDiagnosticsIntoPanel() {
     modulePanel.insertAdjacentHTML("beforeend", html);
 }
 
-function getGraphConfig(shaderConfig) {
-    const params = shaderConfig.params || {};
-    return params.graph || createDefaultModularGraph();
+function getGraphConfig(shaderLayerConfig) {
+    return shaderLayerConfig.params.graph;
 }
 
 function applyShaderLayerGuiConfig(options = {}) {
@@ -2100,7 +2084,7 @@ window.modularShaderLayerDemo = {
     analyzeGraphConfig,
     resetDefaultGraph,
     renderShaderConfigPanel,
-    shaderPresets: MODULAR_SHADER_PRESETS,
+    shaderPresets: MODULAR_SHADER_LAYER_PRESETS,
     applyShaderLayerPreset,
     mountModuleGraphEditor,
     syncModuleGraphEditorFromConfig,
