@@ -2183,6 +2183,159 @@ ${compiled.execution}
 
     $.FlexRenderer.ShaderModuleGraph = ShaderModuleGraph;
 
+    /**
+     * @typedef {object} ShaderModuleGraphConfigTemplate
+     */
+
+    $.FlexRenderer.ShaderModuleGraphConfigTemplateRegistry = class {
+        /**
+         * Registers a shader module graph config template.
+         *
+         * @param {string} key - String key to register the template under.
+         * @param {ShaderModuleGraphConfigTemplate} template - Template to be registered.
+         * @returns {void}
+         */
+        static register(key, template) {
+            const type = this._validateShaderModuleClass(template);
+
+            if (type === null) {
+                return;
+            }
+
+            if (this._templates.has(type)) {
+                $.console.warn(`ShaderModule '${type}' already registered, overwriting!`);
+            }
+
+            this._templates[type] = template;
+        }
+
+        /**
+         * Returns a registered shader module graph config template by its key.
+         *
+         * @param {string} key - String key of the desired template.
+         * @returns {ShaderModuleGraphConfigTemplate | undefined}
+         */
+        static get(key) {
+            return this._templates.get(key);
+        }
+
+        /**
+         * Returns an array of all registered shader module graph config template keys.
+         *
+         * @returns {Array<string>}
+         */
+        static availableKeys() {
+            return Array.from(this._templates.keys());
+        }
+
+        /**
+         * Returns an array of all registered shader module graph config templates.
+         *
+         * @returns {Array<ShaderModuleGraphConfigTemplate>}
+         */
+        static availableTemplates() {
+            return Array.from(this._templates.values());
+        }
+    };
+
+    $.FlexRenderer.ShaderModuleGraphConfigTemplateRegistry._templates = new Map([
+        ["identity", {
+            nodes: {
+                src: {
+                    type: "sample-source-channels",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0, 1, 2, 3],
+                    },
+                },
+            },
+            output: "src.value",
+        }],
+        ["negative", {
+            nodes: {
+                src: {
+                    type: "sample-source-channels",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0, 1, 2, 3],
+                    },
+                },
+                invert: {
+                    type: "invert",
+                    params: {
+                        // TODO
+                    },
+                    inputs: {
+                        color: "src.value",
+                    },
+                },
+            },
+            output: "invert.inverted",
+        }],
+        ["heatmap", {
+            nodes: {
+                src: {
+                    type: "sample-source-channels",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0, 1, 2, 3],
+                    },
+                },
+                heatmap: {
+                    type: "heatmap",
+                    inputs: {
+                        value: "src.value",
+                    },
+                    controls: {
+                        color: "#00ffff",
+                    },
+                }
+            },
+            output: "heatmap.color",
+        }],
+        ["sobel", {
+            nodes: {
+                neighborhood: {
+                    type: "sample-neighborhood-3x3",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0, 1, 2]
+                    }
+                },
+                sobel: {
+                    type: "sobel-gradient",
+                    inputs: {
+                        upperLeft: "neighborhood.upperLeft",
+                        up: "neighborhood.up",
+                        upperRight: "neighborhood.upperRight",
+                        left: "neighborhood.left",
+                        center: "neighborhood.center",
+                        right: "neighborhood.right",
+                        lowerLeft: "neighborhood.lowerLeft",
+                        down: "neighborhood.down",
+                        lowerRight: "neighborhood.lowerRight"
+                    }
+                },
+                magnitude: {
+                    type: "gradient-magnitude",
+                    inputs: {
+                        gx: "sobel.gx",
+                        gy: "sobel.gy"
+                    }
+                },
+                grayscale: {
+                    type: "grayscale-colorize",
+                    inputs: {
+                        value: "magnitude.magnitude"
+                    }
+                }
+            },
+            output: "grayscale.color"
+        }],
+    ]);
+
+
+
     // {
     //     severity: "error",
     //         code: "unsupported-value-type",
