@@ -9,6 +9,150 @@
      */
 
     /**
+     * A container for `Diagnostic`s.
+     */
+    class DiagnosticBag {
+        constructor() {
+            /**
+             * @private
+             * @type {Array<Diagnostic>}
+             */
+            this._items = [];
+
+            /**
+             * @private
+             * @type {number}
+             */
+            this._warningCount = 0;
+
+            /**
+             * @private
+             * @type {number}
+             */
+            this._errorCount = 0;
+        }
+
+        /**
+         * @type {Readonly<Array<Diagnostic>>}
+         */
+        get items() {
+            return this._items;
+        }
+
+        /**
+         * @type {number}
+         */
+        get size() {
+            return this._items.length;
+        }
+
+        /**
+         * Whether the diagnostic bag contains warning diagnostics.
+         *
+         * @type {boolean}
+         */
+        get hasWarnings() {
+            return this._warningCount > 0;
+        }
+
+        /**
+         * Whether the diagnostic bag contains error diagnostics.
+         *
+         * @type {boolean}
+         */
+        get hasErrors() {
+            return this._errorCount > 0;
+        }
+
+        /**
+         * Adds a diagnostic to the bag.
+         *
+         * @param {Diagnostic} diagnostic
+         * @returns {void}
+         */
+        report(diagnostic) {
+            this._items.push(diagnostic);
+
+            switch (diagnostic.severity) {
+                case "warning": {
+                    this._warningCount += 1;
+                    break;
+                }
+
+                case "error": {
+                    this._errorCount += 1;
+                    break;
+                }
+            }
+        }
+
+        /**
+         * Adds all diagnostics in an iterable to the bag.
+         *
+         * Iterates over the iterable once.
+         *
+         * @param {Iterable<Diagnostic>} diagnostics
+         * @returns {void}
+         */
+        reportAll(diagnostics) {
+            for (const diagnostic of diagnostics) {
+                this.report(diagnostic);
+            }
+        }
+
+        /**
+         * Adds an info diagnostic to the bag.
+         *
+         * @param {string} code - Stable machine-readable diagnostic code.
+         * @param {string} [message] - Optional human-readable diagnostic message.
+         * @param {*} [details] - Optional additional diagnostic data.
+         * @returns {void}
+         */
+        info(code, message = undefined, details = undefined) {
+            this.report({
+                severity: "info",
+                code: code,
+                message: message,
+                details: details,
+            });
+        }
+
+        /**
+         * Adds a warning diagnostic to the bag.
+         *
+         * @param {string} code - Stable machine-readable diagnostic code.
+         * @param {string} [message] - Optional human-readable diagnostic message.
+         * @param {*} [details] - Optional additional diagnostic data.
+         * @returns {void}
+         */
+        warning(code, message = undefined, details = undefined) {
+            this.report({
+                severity: "warning",
+                code: code,
+                message: message,
+                details: details,
+            });
+        }
+
+        /**
+         * Adds an error diagnostic to the bag.
+         *
+         * @param {string} code - Stable machine-readable diagnostic code.
+         * @param {string} [message] - Optional human-readable diagnostic message.
+         * @param {*} [details] - Optional additional diagnostic data.
+         * @returns {void}
+         */
+        error(code, message = undefined, details = undefined) {
+            this.report({
+                severity: "error",
+                code: code,
+                message: message,
+                details: details,
+            });
+        }
+    }
+
+    /**
      * @typedef HTMLControlsHandler
      * Function that attaches HTML controls for ShaderLayer's controls to DOM.
      * @type function
@@ -4156,6 +4300,14 @@
     FlexRenderer.Program = Program;
 
     $.FlexRenderer = FlexRenderer;
+
+
+    /**
+     * A container for `Diagnostic`s.
+     *
+     * @memberof OpenSeadragon.FlexRenderer
+     */
+    $.FlexRenderer.DiagnosticBag = DiagnosticBag;
 
 
     /**
