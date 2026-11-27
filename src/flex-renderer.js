@@ -1,4 +1,13 @@
 (function($) {
+
+    /**
+     * @typedef {object} Diagnostic
+     * @property {"info" | "warning" | "error"} severity - Diagnostic severity.
+     * @property {string} code - Stable machine-readable diagnostic code.
+     * @property {string} [message] - Optional human-readable diagnostic message.
+     * @property {*} [details] - Optional additional diagnostic data.
+     */
+
     /**
      * @typedef HTMLControlsHandler
      * Function that attaches HTML controls for ShaderLayer's controls to DOM.
