@@ -10,6 +10,8 @@
 
     /**
      * A container for `Diagnostic`s.
+     *
+     * @implements {Iterable<Diagnostic>}
      */
     class DiagnosticBag {
         constructor() {
@@ -149,6 +151,15 @@
                 message: message,
                 details: details,
             });
+        }
+
+        /**
+         * Iterates over the collected diagnostics in report order.
+         *
+         * @returns {Iterator<Diagnostic>}
+         */
+        [Symbol.iterator]() {
+            return this._items[Symbol.iterator]();
         }
     }
 
