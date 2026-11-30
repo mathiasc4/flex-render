@@ -2337,7 +2337,7 @@
             ].join("");
         }
 
-            /**
+        /**
          * Return the value kind used to edit and parse a control `default`.
          *
          * @private
