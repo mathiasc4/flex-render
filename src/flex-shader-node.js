@@ -215,7 +215,7 @@
 
     const logDiagnostics = $.FlexRenderer.logDiagnostics;
 
-    const isPlainObject = $.isPlainObject;  // TODO
+    const isPlainObject = $.isPlainObject;
 
     /**
      * @private
@@ -604,6 +604,22 @@
          */
         compile(context) {
             throw new Error(`{${this.constructor.nameForLogs}.compile()} must be implemented.`);
+        }
+
+        /**
+         * Optional runtime hook, for nodes whose controls depend on each other at runtime
+         * (e.g. syncing colormap steps with slider breaks, or rebuilding when a class count changes).
+         *
+         * Override when needed. The base implementation does nothing.
+         *
+         * Called through ShaderNodeGraph#init by the owning ShaderLayer, after its controls
+         * have been initialized; called again on every re-initialization. Use it to register
+         * control event handlers and to run any initial synchronization.
+         *
+         * @param {ShaderNodeInitContext} context - Node init context.
+         */
+        init(context) {
+            // no-op
         }
 
         /**
@@ -1641,6 +1657,56 @@
 
 
     /**
+     * Runtime helper passed to ShaderNode#init.
+     *
+     * @private
+     */
+    class ShaderNodeInitContext {
+        /**
+         * @param {OpenSeadragon.FlexRenderer.ShaderLayer} owner - Owning ShaderLayer.
+         */
+        constructor(owner) {
+            /**
+             * @private
+             * @type {OpenSeadragon.FlexRenderer.ShaderLayer}
+             */
+            this._owner = owner;
+        }
+
+        /**
+         * Return the owning layer's control instance for a node-local control name.
+         *
+         * @param {ShaderNode} node
+         * @param {string} name - Node-local control name.
+         * @returns {*} Control instance, or undefined when the owner has no such control.
+         */
+        getControl(node, name) {
+            return this._owner[getNodeControlName(node.id, name)];
+        }
+
+        /**
+         * Request a redraw: uniforms changed, the compiled program is still valid.
+         */
+        invalidate() {
+            if (typeof this._owner.invalidate === "function") {
+                this._owner.invalidate();
+            }
+        }
+
+        /**
+         * Request a rebuild: the generated GLSL depends on something that changed
+         * (e.g. a class count), so the program must be compiled again.
+         */
+        rebuild() {
+            if (typeof this._owner._refresh === "function") {
+                this._owner._refresh();
+            } else {
+                this.invalidate();
+            }
+        }
+    }
+
+    /**
      * Compile-time helper passed to ShaderNode#compile.
      *
      * The context exposes resolved input expressions and stable output variable
@@ -2097,6 +2163,22 @@
          */
         compile(owner, backend) {
             return this._compile(owner, backend);
+        }
+
+        /**
+         * Run the runtime hook (ShaderNode#init) of every node, in compile order.
+         *
+         * The owning ShaderLayer calls this after its controls have been initialized,
+         * i.e. at the end of its own `init()`.
+         *
+         * @param {OpenSeadragon.FlexRenderer.ShaderLayer} owner - Owning shader layer.
+         */
+        init(owner) {
+            const context = new ShaderNodeInitContext(owner);
+
+            for (const nodeId of this._order) {
+                this._nodes.get(nodeId).init(context);
+            }
         }
 
         /**

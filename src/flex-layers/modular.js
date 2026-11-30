@@ -55,6 +55,14 @@
                 super.construct();
             }
 
+            init() {
+                super.init();
+
+                if (this._graph) {
+                    this._graph.init(this);
+                }
+            }
+
             getControlDefinitions() {
                 return $.extend(
                     true,
