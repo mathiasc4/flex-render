@@ -45,7 +45,7 @@ module.exports = function(grunt) {
             "src/flex-nodes/edge.js",
             "src/flex-nodes/grid.js",
             "src/flex-nodes/iconmap.js",
-            "src/flex-nodes/pattenmap.js",
+            "src/flex-nodes/patternmap.js",
             "src/flex-nodes/stain-separation.js",
             "src/flex-nodes/texture.js",
             "src/flex-nodes/threshold.js",
