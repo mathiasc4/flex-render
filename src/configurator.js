@@ -414,13 +414,15 @@
                 };
             });
 
+            const nodeClasses = this._compileShaderNodeClassDocs();
             const controls = this._compileAvailableControls();
 
             const model = {
-                version: 7,
+                version: 8,
                 generatedAt: new Date().toISOString(),
                 shaders,
-                controls
+                nodeClasses,
+                controls,
             };
 
             this._docsModel = model;
@@ -465,6 +467,8 @@
          */
         _buildConfigSchema(availableShaders) {
             const uiControlEnvelopes = this._compileJsonSchemaUiControlEnvelopes();
+            const shaderNodes = this._compileShaderNodeJsonSchemas();
+            const shaderNodeGraph = this._compileShaderNodeGraphJsonSchema(shaderNodes);
             const shaderLayerRefs = availableShaders.map(Shader => ({
                 $ref: `#/$defs/shaderLayers/${Shader.type()}`
             }));
@@ -482,7 +486,7 @@
 
             const schema = {
                 $schema: "https://json-schema.org/draft/2020-12/schema",
-                $id: "https://flex-renderer/schemas/visualization-config/v2.json",
+                $id: "https://flex-renderer/schemas/visualization-config/v3.json",
                 title: "FlexRenderer visualization config",
                 description: "Published JSON Schema for renderer visualization configuration.",
                 type: "object",
@@ -512,9 +516,11 @@
                 },
                 $defs: {
                     uiControlEnvelopes,
-                    shaderLayers
+                    shaderLayers,
+                    shaderNodes,
+                    shaderNodeGraph
                 },
-                "x-schemaVersion": 2
+                "x-schemaVersion": 3
             };
 
             return schema;
@@ -919,6 +925,19 @@
                 shadersSection.appendChild(isNode(rendered) ? rendered : this._renderDefaultShaderDoc(shader));
             }
 
+            const nodeClassesSection = document.createElement("section");
+            nodeClassesSection.className = "flex flex-col gap-4";
+            nodeClassesSection.innerHTML = `<h3 class="text-xl font-semibold">Available shader nodes</h3>`;
+
+            for (const nodeClass of model.nodeClasses || []) {
+                const customNodeClassRenderer = this.docsRenderers.get("nodeClass");
+                let rendered = null;
+                if (customNodeClassRenderer) {
+                    rendered = customNodeClassRenderer({ configurator: this, nodeClass, model });
+                }
+                nodeClassesSection.appendChild(isNode(rendered) ? rendered : this._renderDefaultNodeClassDoc(nodeClass));
+            }
+
             const controlsSection = document.createElement("section");
             controlsSection.className = "flex flex-col gap-4";
             controlsSection.innerHTML = `<h3 class="text-xl font-semibold">Available UI controls</h3>`;
@@ -948,6 +967,9 @@
             }
 
             root.appendChild(shadersSection);
+            if ((model.nodeClasses || []).length) {
+                root.appendChild(nodeClassesSection);
+            }
             root.appendChild(controlsSection);
             node.appendChild(root);
         },
@@ -1164,6 +1186,568 @@
                 default: (defs[name] && defs[name].default) || null,
                 required: (defs[name] && defs[name].required) || null
             }));
+        },
+
+        /**
+         * Calls an optional static hook on a ShaderNode class without letting a broken hook take docs down.
+         *
+         * @private
+         * @param {Function} NodeClass
+         * @param {string} method
+         * @param {*} fallback - Returned when the hook is missing or throws.
+         * @param {...*} args
+         * @returns {*}
+         */
+        _callShaderNodeStatic(NodeClass, method, fallback, ...args) {
+            if (typeof NodeClass[method] !== "function") {
+                return fallback;
+            }
+            try {
+                return NodeClass[method](...args);
+            } catch (e) {
+                console.warn(`[ShaderConfigurator] {${NodeClass.nameForLogs || "ShaderNode"}.${method}()} threw; it is ignored in docs.`, e);
+                return fallback;
+            }
+        },
+
+        /**
+         * @private
+         * @returns {Array<Function>} Registered ShaderNode classes, sorted by type.
+         */
+        _availableShaderNodeClasses() {
+            const Registry = $.FlexRenderer.ShaderNodeClassRegistry;
+
+            if (!Registry || typeof Registry.availableShaderNodeClasses !== "function") {
+                return [];
+            }
+
+            return Registry.availableShaderNodeClasses()
+                .slice()
+                .sort((a, b) => String(a.type()).localeCompare(String(b.type())));
+        },
+
+        _compileShaderNodeClassDocs() {
+            return this._availableShaderNodeClasses().map(NodeClass => this._compileShaderNodeClassDescriptor(NodeClass));
+        },
+
+        /**
+         * Docs-model entry for one ShaderNode class.
+         *
+         * @private
+         * @param {Function} NodeClass
+         * @returns {object}
+         */
+        _compileShaderNodeClassDescriptor(NodeClass) {
+            const type = NodeClass.type();
+
+            return {
+                type: type,
+                name: this._callShaderNodeStatic(NodeClass, "displayName", type),
+                description: this._callShaderNodeStatic(NodeClass, "description", ""),
+                params: this._compileShaderNodeParamDescriptors(NodeClass),
+                inputs: this._compileShaderNodePortsDescriptor(NodeClass, "input"),
+                outputs: this._compileShaderNodePortsDescriptor(NodeClass, "output"),
+                controls: this._compileShaderNodeClassControlDescriptors(NodeClass),
+                classDocs: this._getNodeClassDocs(NodeClass)
+            };
+        },
+
+        /**
+         * @private
+         * @param {Function} NodeClass
+         * @returns {Map<string, object>} Param schemas, or an empty map when unavailable.
+         */
+        _getShaderNodeParamSchemas(NodeClass) {
+            const schemas = this._callShaderNodeStatic(NodeClass, "paramSchemas", null);
+            return schemas instanceof Map ? schemas : new Map();
+        },
+
+        _compileShaderNodeParamDescriptors(NodeClass) {
+            return [...this._getShaderNodeParamSchemas(NodeClass).entries()].map(([name, schema]) => ({
+                name,
+                type: this._formatShaderNodeParamType(schema),
+                title: (schema && typeof schema.title === "string") ? schema.title : "",
+                description: (schema && typeof schema.description === "string") ? schema.description : "",
+                required: !schema || schema.default === undefined,
+                default: schema && schema.default !== undefined ? deepClone(schema.default) : undefined,
+                constraints: this._formatShaderNodeParamConstraints(schema)
+            }));
+        },
+
+        _formatShaderNodeParamType(schema) {
+            if (!schema || typeof schema.type !== "string") {
+                return "unknown";
+            }
+            if (schema.type === "array") {
+                return `array<${this._formatShaderNodeParamType(schema.itemSchema)}>`;
+            }
+            return schema.type;
+        },
+
+        /**
+         * @private
+         * @param {object} schema - ShaderNode param schema.
+         * @param {string} [prefix=""] - Prefix for nested (array item) constraints.
+         * @returns {Array<string>} Human-readable constraints such as `minimum = 0`.
+         */
+        _formatShaderNodeParamConstraints(schema, prefix = "") {
+            if (!schema) {
+                return [];
+            }
+
+            const keys = ["minimum", "maximum", "minLength", "maxLength", "minItemCount", "maxItemCount"];
+            const out = keys
+                .filter(key => schema[key] !== undefined)
+                .map(key => `${prefix}${key} = ${JSON.stringify(schema[key])}`);
+
+            if (schema.type === "array") {
+                out.push(...this._formatShaderNodeParamConstraints(schema.itemSchema, `${prefix}items.`));
+            }
+
+            return out;
+        },
+
+        /**
+         * Normalized port docs of one direction of a ShaderNode class.
+         *
+         * `source` says where the variants come from:
+         * - `"declared"`: from `inputDocs()` / `outputDocs()`; authoritative for docs and schema;
+         * - `"none"`: the class does not override `resolveInputPorts()`, so it has no inputs;
+         * - `"defaults"`: no docs declared; ports resolved from `defaultParams()`, so they may differ for other params;
+         * - `"unknown"`: no docs declared and ports could not be resolved from default params.
+         *
+         * @private
+         * @param {Function} NodeClass
+         * @param {"input" | "output"} direction
+         * @returns {{source: "declared" | "none" | "defaults" | "unknown", variants: Array<object>}}
+         */
+        _compileShaderNodePortsDescriptor(NodeClass, direction) {
+            const docsMethod = direction === "input" ? "inputDocs" : "outputDocs";
+            const resolveMethod = direction === "input" ? "resolveInputPorts" : "resolveOutputPorts";
+            const label = `${NodeClass.nameForLogs || NodeClass.type()}.${docsMethod}()`;
+
+            const declared = this._normalizeShaderNodePortsDocs(
+                this._callShaderNodeStatic(NodeClass, docsMethod, []),
+                label
+            );
+
+            if (declared.length) {
+                return { source: "declared", variants: declared };
+            }
+
+            const ShaderNode = $.FlexRenderer.ShaderNode;
+
+            if (ShaderNode && NodeClass[resolveMethod] === ShaderNode[resolveMethod]) {
+                return { source: "none", variants: [] };
+            }
+
+            // Ports can only be resolved without a config when every param has a default.
+            const paramSchemas = [...this._getShaderNodeParamSchemas(NodeClass).values()];
+            let resolved = null;
+
+            if (paramSchemas.every(schema => schema && schema.default !== undefined)) {
+                try {
+                    resolved = NodeClass[resolveMethod](NodeClass.defaultParams());
+                } catch (_) {
+                    resolved = null;
+                }
+            }
+
+            if (!(resolved instanceof Map)) {
+                return { source: "unknown", variants: [] };
+            }
+
+            return {
+                source: "defaults",
+                variants: [{
+                    conditions: [],
+                    ports: [...resolved.entries()].map(([name, port]) => ({
+                        name: String(name),
+                        description: (port && typeof port.description === "string") ? port.description : "",
+                        types: port && typeof port.type === "string" ?
+                            [{ type: port.type, description: "", conditions: [] }] :
+                            []
+                    }))
+                }]
+            };
+        },
+
+        /**
+         * Normalizes `PortsDocs` (see ShaderNode.inputDocs()) into plain, JSON-serializable data.
+         *
+         * Accepts a `Map` or a plain object as `shape`. Malformed entries are dropped with a warning.
+         *
+         * @private
+         * @param {*} raw
+         * @param {string} label - Name used in warnings.
+         * @returns {Array<{conditions: Array<string>, ports: Array<{name: string, description: string, types: Array<{type: string, description: string, conditions: Array<string>}>}>}>}
+         */
+        _normalizeShaderNodePortsDocs(raw, label) {
+            if (raw === undefined || raw === null) {
+                return [];
+            }
+
+            if (!Array.isArray(raw)) {
+                console.warn(`[ShaderConfigurator] {${label}} must return an array of port shapes; it is ignored.`);
+                return [];
+            }
+
+            const normalizeText = value => (typeof value === "string" ? value.trim() : "");
+            const normalizeConditions = value => (Array.isArray(value) ? value : [])
+                .map(normalizeText)
+                .filter(Boolean);
+
+            const variants = [];
+
+            raw.forEach((rawVariant, variantIndex) => {
+                const shape = rawVariant ? rawVariant.shape : undefined;
+                let entries = null;
+
+                if (shape instanceof Map) {
+                    entries = [...shape.entries()];
+                } else if (shape && typeof shape === "object" && !Array.isArray(shape)) {
+                    entries = Object.entries(shape);
+                }
+
+                if (entries === null) {
+                    console.warn(`[ShaderConfigurator] {${label}[${variantIndex}].shape} must be a Map of port docs; the shape is ignored.`);
+                    return;
+                }
+
+                const ports = [];
+
+                for (const [name, rawPort] of entries) {
+                    if (typeof name !== "string" || !name) {
+                        console.warn(`[ShaderConfigurator] {${label}[${variantIndex}].shape} keys must be non-empty strings; '${String(name)}' is ignored.`);
+                        continue;
+                    }
+
+                    const types = (rawPort && Array.isArray(rawPort.types) ? rawPort.types : [])
+                        .filter(typeDoc => typeDoc && typeof typeDoc.type === "string" && typeDoc.type.trim())
+                        .map(typeDoc => ({
+                            type: typeDoc.type.trim(),
+                            description: normalizeText(typeDoc.description),
+                            conditions: normalizeConditions(typeDoc.conditions)
+                        }));
+
+                    if (!types.length) {
+                        console.warn(`[ShaderConfigurator] {${label}[${variantIndex}].shape.${name}.types} declares no valid type.`);
+                    }
+
+                    ports.push({
+                        name,
+                        description: normalizeText(rawPort && rawPort.description),
+                        types
+                    });
+                }
+
+                variants.push({
+                    conditions: normalizeConditions(rawVariant.conditions),
+                    ports
+                });
+            });
+
+            return variants;
+        },
+
+        /**
+         * @private
+         * @param {Array<string>} conditions
+         * @returns {string} e.g. `mode === 0 && channelIndexes.length === 1`, or "" when unconditional.
+         */
+        _formatShaderNodeConditions(conditions) {
+            return (conditions || []).join(" && ");
+        },
+
+        /**
+         * @private
+         * @param {Function} NodeClass
+         * @returns {Object<string, *>} Node-local control definitions as a plain object.
+         */
+        _getShaderNodeControlDefinitions(NodeClass) {
+            const defs = this._callShaderNodeStatic(NodeClass, "controlDefinitions", null);
+
+            if (defs instanceof Map) {
+                return Object.fromEntries(defs.entries());
+            }
+
+            return {};
+        },
+
+        _compileShaderNodeClassControlDescriptors(NodeClass) {
+            return this._compileControlDescriptorsFromDefinitions(this._getShaderNodeControlDefinitions(NodeClass));
+        },
+
+        _compileControlDescriptorsFromDefinitions(defs = {}) {
+            const uiControls = this._buildControls();
+            const result = {};
+
+            for (const [controlName, controlConfig] of Object.entries(defs || {})) {
+                if (controlName.startsWith("use_") || controlConfig === false) {
+                    continue;
+                }
+
+                const supported = [];
+
+                if (controlConfig && controlConfig.required && controlConfig.required.type) {
+                    supported.push(controlConfig.required.type);
+                } else if (controlConfig && typeof controlConfig.accepts === "function") {
+                    for (const glType in uiControls) {
+                        for (const existing of uiControls[glType]) {
+                            if (controlConfig.accepts(glType, existing)) {
+                                supported.push(existing.name);
+                            }
+                        }
+                    }
+                }
+
+                result[controlName] = [...new Set(supported)];
+            }
+
+            return Object.keys(result).map(name => {
+                const def = defs[name] || {};
+
+                return {
+                    name,
+                    supportedTypes: result[name],
+                    default: def.default !== undefined ? deepClone(def.default) : null,
+                    required: def.required !== undefined ? deepClone(def.required) : null
+                };
+            });
+        },
+
+        _compileShaderNodeJsonSchemas() {
+            const schemas = {};
+
+            for (const NodeClass of this._availableShaderNodeClasses()) {
+                schemas[NodeClass.type()] = this._compileShaderNodeJsonSchema(NodeClass);
+            }
+
+            return schemas;
+        },
+
+        /**
+         * JSON Schema for one `graph.nodes[id]` entry of a given ShaderNode type.
+         *
+         * Mirrors ShaderNodeGraph._analyzeNode: `type`, `params` (from `paramSchemas()`),
+         * `inputs` (port refs; names from the port docs) and `controls` (names from `controlDefinitions()`).
+         * Port docs conditions are not evaluated, so `inputs` lists the union of all documented
+         * input names and requires only those present in every documented shape.
+         *
+         * @private
+         * @param {Function} NodeClass
+         * @returns {object}
+         */
+        _compileShaderNodeJsonSchema(NodeClass) {
+            const descriptor = this._compileShaderNodeClassDescriptor(NodeClass);
+            const required = ["type"];
+
+            const paramSchemas = this._getShaderNodeParamSchemas(NodeClass);
+            const paramProperties = {};
+            const requiredParams = [];
+
+            for (const [paramName, paramSchema] of paramSchemas.entries()) {
+                paramProperties[paramName] = this._compileShaderNodeParamJsonSchema(paramSchema);
+
+                if (!paramSchema || paramSchema.default === undefined) {
+                    requiredParams.push(paramName);
+                }
+            }
+
+            const paramsSchema = {
+                type: "object",
+                additionalProperties: false,
+                properties: paramProperties,
+                description: "Compile-time node params; omitted params take their schema defaults."
+            };
+
+            if (requiredParams.length) {
+                paramsSchema.required = requiredParams;
+                required.push("params");
+            }
+
+            const inputsSchema = this._compileShaderNodeInputsJsonSchema(descriptor.inputs);
+
+            if (Array.isArray(inputsSchema.required) && inputsSchema.required.length) {
+                required.push("inputs");
+            }
+
+            const controlNames = descriptor.controls.map(control => control.name);
+            const controlsSchema = {
+                type: "object",
+                additionalProperties: false,
+                properties: Object.fromEntries(controlNames.map(name => [name, {
+                    description: `Config of node control '${name}': a UI control config object, or a bare value used as its default.`
+                }])),
+                description: "Per-node UI control configs keyed by node-local control name."
+            };
+
+            return {
+                type: "object",
+                additionalProperties: false,
+                required,
+                properties: {
+                    type: { const: descriptor.type },
+                    params: paramsSchema,
+                    inputs: inputsSchema,
+                    controls: controlsSchema
+                },
+                title: descriptor.name,
+                description: descriptor.description,
+            };
+        },
+
+        /**
+         * @private
+         * @param {{source: string, variants: Array<object>}} inputs - Result of _compileShaderNodePortsDescriptor.
+         * @returns {object}
+         */
+        _compileShaderNodeInputsJsonSchema(inputs) {
+            const description = "Input edges keyed by input port name; values reference an output port as nodeId.portName.";
+
+            // Undocumented inputs: names depend on params, so only the reference syntax is checked.
+            if (inputs.source !== "declared" && inputs.source !== "none") {
+                return {
+                    type: "object",
+                    additionalProperties: this._compileShaderNodePortRefJsonSchema(),
+                    description
+                };
+            }
+
+            const allNames = new Set();
+
+            for (const variant of inputs.variants) {
+                const names = variant.ports.map(port => port.name);
+                names.forEach(name => allNames.add(name));
+            }
+
+            const properties = {};
+
+            for (const name of allNames) {
+                properties[name] = this._compileShaderNodePortRefJsonSchema(
+                    `Output port connected to input '${name}', in nodeId.portName form.`
+                );
+            }
+
+            return {
+                type: "object",
+                additionalProperties: false,
+                properties,
+                description
+            };
+        },
+
+        /**
+         * Converts a ShaderNode param schema (see ShaderNode.paramSchemas()) to JSON Schema.
+         *
+         * @private
+         * @param {object} paramSchema
+         * @returns {object}
+         */
+        _compileShaderNodeParamJsonSchema(paramSchema) {
+            if (!paramSchema || typeof paramSchema !== "object") {
+                return {};
+            }
+
+            const out = {};
+
+            switch (paramSchema.type) {
+                case "boolean":
+                    out.type = "boolean";
+                    break;
+                case "integer":
+                case "number":
+                    out.type = paramSchema.type;
+                    if (paramSchema.minimum !== undefined) {
+                        out.minimum = paramSchema.minimum;
+                    }
+                    if (paramSchema.maximum !== undefined) {
+                        out.maximum = paramSchema.maximum;
+                    }
+                    break;
+                case "string":
+                    out.type = "string";
+                    if (paramSchema.minLength !== undefined) {
+                        out.minLength = paramSchema.minLength;
+                    }
+                    if (paramSchema.maxLength !== undefined) {
+                        out.maxLength = paramSchema.maxLength;
+                    }
+                    break;
+                case "array":
+                    out.type = "array";
+                    out.items = this._compileShaderNodeParamJsonSchema(paramSchema.itemSchema);
+                    if (paramSchema.minItemCount !== undefined) {
+                        out.minItems = paramSchema.minItemCount;
+                    }
+                    if (paramSchema.maxItemCount !== undefined) {
+                        out.maxItems = paramSchema.maxItemCount;
+                    }
+                    break;
+                default:
+                    break;
+            }
+
+            if (typeof paramSchema.title === "string") {
+                out.title = paramSchema.title;
+            }
+            if (typeof paramSchema.description === "string") {
+                out.description = paramSchema.description;
+            }
+            if (paramSchema.default !== undefined) {
+                out.default = deepClone(paramSchema.default);
+            }
+
+            return out;
+        },
+
+        _compileShaderNodeGraphJsonSchema(shaderNodes = {}) {
+            const nodeTypes = Object.keys(shaderNodes).sort();
+            const nodeRefs = nodeTypes.map(type => ({
+                $ref: `#/$defs/shaderNodes/${type}`
+            }));
+
+            // Node IDs must satisfy both FlexRenderer.idPattern (GLSL-safe) and the port-ref syntax.
+            const idPattern = $.FlexRenderer.idPattern;
+            const nodeIdSchemas = [{ pattern: "^[A-Za-z0-9_]+$" }];
+
+            if (Object.prototype.toString.call(idPattern) === "[object RegExp]" && idPattern.flags === "") {
+                nodeIdSchemas.push({ pattern: idPattern.source });
+            }
+
+            return {
+                type: "object",
+                additionalProperties: false,
+                required: ["nodes", "output"],
+                properties: {
+                    version: {
+                        type: "integer",
+                        minimum: 1,
+                        description: "Optional graph config version."
+                    },
+                    nodes: {
+                        type: "object",
+                        propertyNames: nodeIdSchemas.length === 1 ? nodeIdSchemas[0] : { allOf: nodeIdSchemas },
+                        additionalProperties: nodeRefs.length ?
+                            { discriminator: { propertyName: "type" }, oneOf: nodeRefs } :
+                            { type: "object" },
+                        description: "Map of graph node id -> registered ShaderNode config."
+                    },
+                    output: this._compileShaderNodePortRefJsonSchema(
+                        "Final graph output reference in nodeId.portName form."
+                    )
+                },
+                description: "Typed ShaderNode DAG compiled by ShaderNodeGraph.",
+                "x-nodeTypes": nodeTypes
+            };
+        },
+
+        _compileShaderNodePortRefJsonSchema(description) {
+            return {
+                type: "string",
+                pattern: "^[A-Za-z0-9_]+\\.[A-Za-z0-9_]+$",
+                description: description || "Graph reference in nodeId.portName form."
+            };
         },
 
         _resolveShaderControlDefinitions(Shader) {
@@ -1427,7 +2011,7 @@
                 },
                 cache: {
                     type: "object",
-                    description: "Runtime value store owned by the shader's controls (ShaderLayer.cache / loadProperty / storeProperty). Populated by the renderer, persisted with the config, and reapplied on load. Keys are control-defined, so the shape is open."
+                    description: "Runtime value store owned by the shader's controls (ShaderLayer.cache / loadProperty / storeProperty), scoped per shader type: { [type]: { [controlKey]: value } }. Populated by the renderer, persisted with the config, and reapplied on load; switching a layer back to a type restores that type's values. A flat { [controlKey]: value } cache from 3.x builds is migrated to the bucket of config.type, and cached values that do not fit their control are dropped. Keys are control-defined, so the shape is open."
                 },
                 // Enumerated rather than left open: the schema stays closed, so a typo in this
                 // key is still reported instead of being silently accepted as an unknown value.
@@ -1693,6 +2277,13 @@
 
         _compileSpecialCustomParamJsonSchema(Shader, item) {
             const shaderType = Shader && typeof Shader.type === "function" ? Shader.type() : "";
+
+            if (shaderType === "modular" && item.key === "graph") {
+                return {
+                    $ref: "#/$defs/shaderNodeGraph"
+                };
+            }
+
             if (shaderType === "time-series" && item.key === "series") {
                 return {
                     type: "array",
@@ -2054,7 +2645,7 @@
                 kind: "built-in",
                 type: "string",
                 usage: "Rendering mode resolved by resetMode(). Supported values come from renderer WebGL context.",
-                allowedValues: ["show", "blend", "clip", "mask", "clip_mask"],
+                allowedValues: ["show", "blend", "clip", "mask", "mask_clip", "clip_mask"],
                 default: firstDefined(spec.required, spec.default, "show"),
                 required: firstDefined(spec.required, null)
             };
@@ -2333,7 +2924,105 @@
                 out.push("");
             }
 
+            if (Array.isArray(model.nodeClasses) && model.nodeClasses.length) {
+                out.push(`Shader nodes`);
+                out.push("");
+
+                for (const nodeClass of model.nodeClasses) {
+                    out.push(`Node: ${nodeClass.name} [${nodeClass.type}]`);
+
+                    if (nodeClass.description) {
+                        out.push(`Description: ${nodeClass.description}`);
+                    }
+
+                    if (Array.isArray(nodeClass.params) && nodeClass.params.length) {
+                        out.push(`Params:`);
+                        for (const param of nodeClass.params) {
+                            const detail = [
+                                `type = ${param.type}`,
+                                param.required ? "required" : `default = ${JSON.stringify(param.default)}`,
+                                ...param.constraints,
+                                param.title || "",
+                                param.description || ""
+                            ].filter(Boolean).join(" | ");
+                            out.push(`- ${param.name}: ${detail}`);
+                        }
+                    }
+
+                    this._serializeShaderNodePortsText(out, "Inputs", nodeClass.inputs);
+                    this._serializeShaderNodePortsText(out, "Outputs", nodeClass.outputs);
+
+                    if (Array.isArray(nodeClass.controls) && nodeClass.controls.length) {
+                        out.push(`Controls:`);
+                        for (const control of nodeClass.controls) {
+                            out.push(`- ${control.name}: supported ui types = ${control.supportedTypes.join(", ")}`);
+                        }
+                    }
+
+                    if (nodeClass.classDocs && nodeClass.classDocs.summary) {
+                        out.push(`Class docs: ${nodeClass.classDocs.summary}`);
+                    }
+
+                    out.push("");
+                }
+            }
+
             return out.join("\n");
+        },
+
+        /**
+         * Appends the text form of one direction of node ports, e.g.
+         *
+         *     Outputs:
+         *       when mode === 0:
+         *       - value: float if channelIndexes.length === 1; vec2 if channelIndexes.length === 2 | Value sampled ...
+         *
+         * @private
+         * @param {Array<string>} out
+         * @param {string} title
+         * @param {{source: string, variants: Array<object>}} ports
+         */
+        _serializeShaderNodePortsText(out, title, ports) {
+            if (!ports || ports.source === "none") {
+                return;
+            }
+
+            out.push(`${title}:`);
+
+            if (ports.source === "defaults") {
+                out.push(`  (no port docs declared; resolved with default params)`);
+            } else if (ports.source === "unknown") {
+                out.push(`  (no port docs declared; ports depend on params)`);
+                return;
+            }
+
+            const showVariantHeaders = ports.variants.length > 1 ||
+                ports.variants.some(variant => variant.conditions.length);
+
+            for (const variant of ports.variants) {
+                const indent = showVariantHeaders ? "  " : "";
+
+                if (showVariantHeaders) {
+                    const conditions = this._formatShaderNodeConditions(variant.conditions);
+                    out.push(`  ${conditions ? `when ${conditions}` : "always"}:`);
+                }
+
+                if (!variant.ports.length) {
+                    out.push(`${indent}- (none)`);
+                }
+
+                for (const port of variant.ports) {
+                    const types = port.types.length ? port.types.map(typeDoc => {
+                        const conditions = this._formatShaderNodeConditions(typeDoc.conditions);
+                        return typeDoc.type +
+                            (conditions ? ` if ${conditions}` : "") +
+                            (typeDoc.description ? ` (${typeDoc.description})` : "");
+                    }).join("; ") : "unknown";
+
+                    out.push(`${indent}- ${port.name}: ${types}` +
+                        (port.description ? ` | ${port.description}` : ""));
+                }
+            }
         },
 
         _inferCustomParamTypeFromValue(value) {
@@ -2466,6 +3155,38 @@
                     hasSources: typeof Shader.sources === "function",
                     hasDefaultControls: !!Shader.defaultControls,
                     hasCustomParams: !!Shader.customParams
+                }
+            }, fallback);
+        },
+
+        _getNodeClassDocs(NodeClass) {
+            if (!NodeClass || typeof NodeClass.type !== "function") {
+                return null;
+            }
+
+            const fallback = {
+                kind: "shader-node",
+                type: NodeClass.type(),
+                name: typeof NodeClass.displayName === "function" ? NodeClass.displayName() : NodeClass.type(),
+            };
+
+            const explicit = this._extractDocsProvider(NodeClass, fallback);
+
+            if (explicit) {
+                return explicit;
+            }
+
+            const description = typeof NodeClass.description === "function" ? NodeClass.description() : "";
+
+            return this._normalizeClassDocs({
+                ...fallback,
+                summary: description || `${fallback.name} shader node`,
+                description: description || `${fallback.name} shader node.`,
+                api: {
+                    hasParams: this._getShaderNodeParamSchemas(NodeClass).size > 0,
+                    hasInputDocs: this._compileShaderNodePortsDescriptor(NodeClass, "input").source === "declared",
+                    hasOutputDocs: this._compileShaderNodePortsDescriptor(NodeClass, "output").source === "declared",
+                    hasControls: Object.keys(this._getShaderNodeControlDefinitions(NodeClass)).length > 0
                 }
             }, fallback);
         },
@@ -2642,6 +3363,141 @@
   </div>
 </details>`;
             return card;
+        },
+
+        _renderDefaultNodeClassDoc(nodeClass) {
+            const card = document.createElement("div");
+            card.className = "card bg-base-100 border border-base-300 shadow-sm";
+
+            const params = nodeClass.params || [];
+            const controls = nodeClass.controls || [];
+
+            card.innerHTML = `
+<details class="bg-base-100">
+  <summary class="flex cursor-pointer list-none flex-wrap items-start justify-between gap-4 p-4">
+        <span class="min-w-[180px] flex-1">
+            <span class="block text-lg font-semibold">${escapeHtml(nodeClass.name)}</span>
+            <span class="badge badge-outline mt-1">${escapeHtml(nodeClass.type)}</span>
+            <span class="mt-2 block text-sm opacity-80">${escapeHtml(nodeClass.description || "")}</span>
+        </span>
+  </summary>
+  <div class="border-t border-base-300 p-4 text-sm">
+    ${nodeClass.classDocs && nodeClass.classDocs.description && nodeClass.classDocs.description !== nodeClass.description ? `
+    <div class="mb-3">
+        <div class="font-semibold">Description</div>
+        <div>${escapeHtml(nodeClass.classDocs.description)}</div>
+    </div>` : ""}
+
+    ${params.length ? `
+    <div class="mb-4">
+        <div class="mb-2 font-semibold">Params</div>
+        <div class="overflow-x-auto">
+            <table class="table table-sm">
+                <thead><tr><th>Name</th><th>Type</th><th>Default</th><th>Constraints</th><th>Description</th></tr></thead>
+                <tbody>
+                    ${params.map(param => `
+                    <tr>
+                        <td><code>${escapeHtml(param.name)}</code></td>
+                        <td><code>${escapeHtml(param.type)}</code></td>
+                        <td>${param.required ? `<span class="badge badge-sm badge-warning">required</span>` : `<code>${escapeHtml(JSON.stringify(param.default))}</code>`}</td>
+                        <td>${param.constraints.map(c => `<div><code>${escapeHtml(c)}</code></div>`).join("")}</td>
+                        <td>${escapeHtml([param.title, param.description].filter(Boolean).join(" — "))}</td>
+                    </tr>`).join("")}
+                </tbody>
+            </table>
+        </div>
+    </div>` : ""}
+
+    ${this._renderShaderNodePortsMarkup("Inputs", nodeClass.inputs)}
+    ${this._renderShaderNodePortsMarkup("Outputs", nodeClass.outputs)}
+
+    ${controls.length ? `
+    <div class="mt-4">
+        <div class="mb-2 font-semibold">Controls</div>
+        <div class="overflow-x-auto">
+            <table class="table table-sm">
+                <thead><tr><th>Name</th><th>Supported UI types</th><th>Default</th></tr></thead>
+                <tbody>
+                    ${controls.map(control => `
+                    <tr>
+                        <td><code>${escapeHtml(control.name)}</code></td>
+                        <td>${escapeHtml(control.supportedTypes.join(", "))}</td>
+                        <td><pre class="text-xs whitespace-pre-wrap">${escapeHtml(JSON.stringify(control.default || control.required || {}, null, 2))}</pre></td>
+                    </tr>`).join("")}
+                </tbody>
+            </table>
+        </div>
+    </div>` : ""}
+  </div>
+</details>`;
+
+            return card;
+        },
+
+        /**
+         * Markup for one direction of node ports: one table per documented port shape,
+         * headed by the shape's conditions; each type is listed with its own conditions.
+         *
+         * @private
+         * @param {string} title
+         * @param {{source: string, variants: Array<object>}} ports
+         * @returns {string}
+         */
+        _renderShaderNodePortsMarkup(title, ports) {
+            if (!ports || ports.source === "none") {
+                return "";
+            }
+
+            let note = "";
+            if (ports.source === "defaults") {
+                note = "No port docs declared; ports below are resolved with default params and may differ for other params.";
+            } else if (ports.source === "unknown") {
+                note = "No port docs declared; ports depend on params.";
+            }
+
+            const showVariantHeaders = ports.variants.length > 1 ||
+                ports.variants.some(variant => variant.conditions.length);
+
+            const renderTypes = types => (types.length ? types.map(typeDoc => {
+                const conditions = this._formatShaderNodeConditions(typeDoc.conditions);
+                return `<div class="whitespace-nowrap"><code>${escapeHtml(typeDoc.type)}</code>` +
+                    (conditions ? ` <span class="text-xs opacity-70">if <code>${escapeHtml(conditions)}</code></span>` : "") +
+                    (typeDoc.description ? ` <span class="text-xs opacity-70">${escapeHtml(typeDoc.description)}</span>` : "") +
+                    `</div>`;
+            }).join("") : `<code>unknown</code>`);
+
+            const variantsMarkup = ports.variants.map(variant => {
+                const conditions = this._formatShaderNodeConditions(variant.conditions);
+
+                return `
+        <div class="mb-3">
+            ${showVariantHeaders ? `
+            <div class="mb-1 text-xs">
+                ${conditions ? `<span class="badge badge-ghost badge-sm">when</span> <code>${escapeHtml(conditions)}</code>` : `<span class="badge badge-ghost badge-sm">always</span>`}
+            </div>` : ""}
+            ${variant.ports.length ? `
+            <div class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+                    <tbody>
+                        ${variant.ports.map(port => `
+                        <tr>
+                            <td><code>${escapeHtml(port.name)}</code></td>
+                            <td>${renderTypes(port.types)}</td>
+                            <td>${escapeHtml(port.description || "")}</td>
+                        </tr>`).join("")}
+                    </tbody>
+                </table>
+            </div>` : `<div class="text-xs opacity-70">No ports.</div>`}
+        </div>`;
+            }).join("");
+
+            return `
+    <div class="mt-4">
+        <div class="mb-2 font-semibold">${escapeHtml(title)}</div>
+        ${note ? `<div class="mb-2 text-xs opacity-70">${escapeHtml(note)}</div>` : ""}
+        ${variantsMarkup}
+    </div>`;
         },
 
         _renderInteractiveShell(node, Shader) {

@@ -221,7 +221,8 @@
             <h1>Machine-readable scheme</h1>
             <p>
                 This page dumps the current machine-readable configuration schema as JSON so you can
-                inspect `ShaderConfig`, shader `params`, built-in `use_*` options, and control config shapes.
+                inspect `ShaderConfig`, shader `params`, built-in `use_*` options, control config shapes,
+                and shader node graph configs (`$defs.shaderNodes`, `$defs.shaderNodeGraph`).
             </p>
         </section>
 
@@ -241,6 +242,10 @@
                         <div class="stat">
                             <span class="stat-label">UI control schemas</span>
                             <span class="stat-value" id="control-count">-</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">Shader nodes</span>
+                            <span class="stat-value" id="node-count">-</span>
                         </div>
                     </div>
 
