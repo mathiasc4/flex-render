@@ -73,7 +73,7 @@ $.FlexRenderer.ShaderNodeClassRegistry.register(
                 ["threshold", {
                     default: {
                         type: "advanced_slider",
-                        default: DEFAULT_BREAKS,
+                        breaks: DEFAULT_BREAKS,   // the slider reads `breaks`, not `default`
                         mask: [1, 1, 1],
                         // maskOnly=false: the slider returns the positional ratio of the interval
                         // the value fell into (i / breakCount), with mask[] left alone as the

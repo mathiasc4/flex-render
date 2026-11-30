@@ -244,4 +244,70 @@ $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register("patternmap", {
     output: "pattern.color",
 });
 
+/**
+ * Three overlapping class memberships, each heatmap → pattern with its own pattern, spacing and
+ * phase, stacked with over nodes (core on top). The node-graph counterpart of the shader gallery's
+ * "Three classes, stacked patterns": a group of three patternmap layers blended source-over.
+ * Source slots 0, 1 and 2 are the stroma, invasive-margin and core class fields.
+ */
+$.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register("patternmap-stack", {
+    nodes: {
+        stroma_src: {  // eslint-disable-line camelcase
+            type: "sample",
+            params: { sourceIndex: 0, channelIndexes: [0] },
+        },
+        stroma: {
+            type: "heatmap",
+            inputs: { value: "stroma_src.value" },
+            controls: { color: "#2e7d32", threshold: 30 },
+        },
+        stroma_pattern: {  // eslint-disable-line camelcase
+            type: "pattern",
+            inputs: { value: "stroma.color" },
+            controls: { pattern_type: 1, spacing: 18, line_width: 1.5, rotation: 0 },  // eslint-disable-line camelcase
+        },
+
+        invasive_src: {  // eslint-disable-line camelcase
+            type: "sample",
+            params: { sourceIndex: 1, channelIndexes: [0] },
+        },
+        invasive: {
+            type: "heatmap",
+            inputs: { value: "invasive_src.value" },
+            controls: { color: "#ef6c00", threshold: 28 },
+        },
+        invasive_pattern: {  // eslint-disable-line camelcase
+            type: "pattern",
+            inputs: { value: "invasive.color" },
+            controls: { pattern_type: 2, spacing: 22, line_width: 2, offset_x: 7 },  // eslint-disable-line camelcase
+        },
+
+        core_src: {  // eslint-disable-line camelcase
+            type: "sample",
+            params: { sourceIndex: 2, channelIndexes: [0] },
+        },
+        core: {
+            type: "heatmap",
+            inputs: { value: "core_src.value" },
+            controls: { color: "#ad1457", threshold: 26 },
+        },
+        core_pattern: {  // eslint-disable-line camelcase
+            type: "pattern",
+            inputs: { value: "core.color" },
+            controls: { pattern_type: 3, spacing: 14, line_width: 2.5 },  // eslint-disable-line camelcase
+        },
+
+        // The gallery group's order: stroma at the bottom, then invasive margin, core on top.
+        invasive_over_stroma: {  // eslint-disable-line camelcase
+            type: "over",
+            inputs: { top: "invasive_pattern.color", bottom: "stroma_pattern.color" },
+        },
+        core_over_rest: {  // eslint-disable-line camelcase
+            type: "over",
+            inputs: { top: "core_pattern.color", bottom: "invasive_over_stroma.color" },
+        },
+    },
+    output: "core_over_rest.color",
+});
+
 })(OpenSeadragon);

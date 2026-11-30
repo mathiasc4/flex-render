@@ -29,13 +29,7 @@
                 return [];
             }
 
-            // static get defaultControls() {
-            //     return {
-            //         opacity: false
-            //     };
-            // }
-
-            construct() {
+                construct() {
                 const graphConfig = this.__shaderConfig.graph || {};
                 const { result: graph, diagnostics } = $.FlexRenderer.ShaderNodeGraph.createFromConfig(graphConfig);
 

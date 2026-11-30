@@ -426,6 +426,20 @@
             font-size: 12px;
         }
         .controls .er-control__hint { font-size: 11px; color: #6d7688; }
+
+        /* noUiSlider lays its handles, connects and pips out absolutely inside the widget,
+           so the widget has no content width of its own. As an item of the flex row above
+           it would shrink to ~0px and stack everything on one spot: give it a full line,
+           room for the handles' overhang, the tooltips above and the pips below. */
+        .controls .er-control__widget--advanced-slider {
+            flex: 1 1 100%;
+            align-self: stretch;
+            min-width: 0;
+            box-sizing: border-box;
+            margin: 30px 10px 38px;
+        }
+        .controls .noUi-value { color: var(--muted); font-size: 10.5px; }
+        .controls .noUi-tooltip { font-size: 11px; padding: 1px 4px; }
     </style>
 </head>
 <body>

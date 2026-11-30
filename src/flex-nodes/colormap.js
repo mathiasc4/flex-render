@@ -42,7 +42,9 @@
                     ["threshold", {
                         default: {
                             type: "advanced_slider",
-                            default: [0.25, 0.75], //breaks/separators, e.g. one less than bin count
+                            // The slider reads `breaks`. A `default` here would survive a shallow
+                            // merge with a node-level `breaks` and leave two disagreeing break lists.
+                            breaks: [0.25, 0.75], //breaks/separators, e.g. one less than bin count
                             mask: [1, 0, 1],  //same number of steps as color
                             title: "Breaks",
                             pips: {
@@ -216,6 +218,13 @@
             colormap: {
                 type: "colormap",
                 inputs: { value: "src.value" },
+                // Four classes, as in the gallery's grade map: three breaks, four palette steps,
+                // every class visible. color.steps must equal threshold.breaks.length + 1.
+                controls: {
+                    color: { type: "colormap", default: "Spectral", steps: 4, mode: "diverging", continuous: false },
+                    threshold: { type: "advanced_slider", breaks: [0.25, 0.5, 0.75], mask: [1, 1, 1, 1] },
+                    connect: true,
+                },
             },
         },
         output: "colormap.color",

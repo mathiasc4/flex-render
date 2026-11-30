@@ -45,7 +45,7 @@
                         },
                         minItemCount: 1,
                         maxItemCount: 4,
-                        default: [0],
+                        default: [0, 1, 2, 3],
                     }],
                 ]);
             }
@@ -289,5 +289,15 @@ ${outputType} ${sampleFnName}() {
             }
         }
     );
+
+    $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register("fisheye-lens", {
+        nodes: {
+            fisheye: {
+                type: "fisheye-lens-sample",
+                params: { sourceIndex: 0, channelIndexes: [0, 1, 2, 3] },
+            },
+        },
+        output: "fisheye.value",
+    });
 
 })(OpenSeadragon);

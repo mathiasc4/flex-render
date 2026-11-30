@@ -49,7 +49,7 @@
                         },
                         minItemCount: 1,
                         maxItemCount: 4,
-                        default: [0],
+                        default: [0, 1, 2, 3],
                     }],
                     ["mode", {
                         title: "Mode",

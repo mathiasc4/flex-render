@@ -165,7 +165,11 @@
         },
         "colormap": {
             title: "Four-class grade map",
-            blurb: "A discrete class map through the colormap node, with an advanced slider as the visibility mask.",
+            blurb: "A discrete class map through the colormap node: a 4-step palette and an advanced slider with " +
+                "three breaks, since color.steps must equal threshold.breaks.length + 1. Click a slider interval " +
+                "to hide that class. Connect breaks makes the colour boundaries follow the breaks; while the breaks " +
+                "sit on the even quarters both settings give the same steps, so drag a break first. Each grade is " +
+                "a single value at the middle of its band, so the image only changes once a break crosses one.",
             sources: [SLIDE, scalar("grade-classes")],
             tiledImages: [1],
             note: "Keeping colour steps equal to breaks + 1 relies on the node init hook (ShaderNodeGraph#init) being called by the modular layer."
@@ -183,6 +187,15 @@
                 "underlying data stays readable.",
             sources: [SLIDE, scalar("class-invasive")],
             tiledImages: [1]
+        },
+        "patternmap-stack": {
+            title: "Three classes, stacked patterns",
+            blurb: "Three overlapping class memberships at once. Solid fills would hide each other, so each class " +
+                "gets a different pattern, spacing and phase — all in screen pixels, so density is zoom-stable. " +
+                "The original stacks three patternmap layers in a group; the graph stacks three heatmap → pattern " +
+                "chains with over nodes.",
+            sources: [SLIDE, scalar("class-stroma"), scalar("class-invasive"), scalar("class-core")],
+            tiledImages: [1, 2, 3]
         },
         "iconmap": {
             title: "Class icons",
@@ -254,9 +267,51 @@
         "threshold": { type: "threshold", params: { use_channel0: "r" } },
         "adaptive_threshold": { type: "adaptive_threshold", params: { use_channel0: "r" } },
         "heatmap": { type: "heatmap", params: { use_channel0: "r" } },
-        "colormap": { type: "colormap", params: {} },
+        "colormap": {
+            type: "colormap",
+            params: {
+                color: { type: "colormap", default: "Spectral", steps: 4, mode: "diverging", continuous: false },
+                threshold: { type: "advanced_slider", breaks: [0.25, 0.5, 0.75], mask: [1, 1, 1, 1] },
+                connect: true
+            }
+        },
         "gridheatmap": { type: "gridheatmap", params: {} },
         "patternmap": { type: "patternmap", params: { use_channel0: "r" } },
+        // A whole layer config rather than one layer's params: the gallery's group of three
+        // patternmap layers, each bound to its own class field.
+        "patternmap-stack": {
+            type: "group",
+            config: {
+                type: "group",
+                order: ["stroma", "invasive", "core"],
+                shaders: {
+                    stroma: {
+                        name: "Stroma", type: "patternmap", tiledImages: [1],
+                        params: {
+                            use_channel0: "r", color: "#2e7d32", threshold: 30,
+                            pattern_type: 1, spacing: 18, line_width: 1.5, rotation: 0,
+                            use_mode: "blend", use_blend: "source-over"
+                        }
+                    },
+                    invasive: {
+                        name: "Invasive margin", type: "patternmap", tiledImages: [2],
+                        params: {
+                            use_channel0: "r", color: "#ef6c00", threshold: 28,
+                            pattern_type: 2, spacing: 22, line_width: 2, offset_x: 7,
+                            use_mode: "blend", use_blend: "source-over"
+                        }
+                    },
+                    core: {
+                        name: "Core", type: "patternmap", tiledImages: [3],
+                        params: {
+                            use_channel0: "r", color: "#ad1457", threshold: 26,
+                            pattern_type: 3, spacing: 14, line_width: 2.5,
+                            use_mode: "blend", use_blend: "source-over"
+                        }
+                    }
+                }
+            }
+        },
         "iconmap": { type: "iconmap", params: { use_channel0: "r" } },
         "bipolar-heatmap": { type: "bipolar-heatmap", params: {} },
         "edge": { type: "edge", params: { use_channel0: "r" } },
@@ -333,15 +388,18 @@
      * One viewer column. `buildConfig` returns the exact config for the drawer, or null when
      * the pane has nothing to show for the current preset.
      */
-    function createPane(id, buildConfig, seedTextureOf, emptyMessage) {
+    function createPane(id, buildConfig, seedTextureOf, emptyMessage, needsInteraction) {
         return {
             id: id,
             buildConfig: buildConfig,
             seedTextureOf: seedTextureOf,
             emptyMessage: emptyMessage,
+            needsInteraction: needsInteraction,
+            interactive: false,     // whether the current viewer forwards pointer state
             viewer: null,
             interactionBridgeCleanup: null,
             interactionContextMenuGuard: null,
+            viewportLinkCleanup: null,
             dom: {}
         };
     }
@@ -350,15 +408,45 @@
         "original",
         () => buildOriginalLayerConfig(),
         (preset) => preset.originalSeedTexture,
-        () => `No original ShaderLayer to compare with: the "${state.preset.id}" template has no single built-in layer equivalent.`
+        () => `No original ShaderLayer to compare with: the "${state.preset.id}" template has no single built-in layer equivalent.`,
+        () => layerNeedsInteraction(state.preset && state.preset.original && state.preset.original.type)
     );
 
     const modularPane = createPane(
         "modular",
         () => buildLayerConfig(),
         (preset) => preset.seedTexture,
-        () => "The modular layer has no graph to show."
+        () => "The modular layer has no graph to show.",
+        () => graphNeedsInteraction(state.graph)
     );
+
+    function otherPane(pane) {
+        return pane === originalPane ? modularPane : originalPane;
+    }
+
+    // ------------------------------------------------------------ interaction
+
+    /**
+     * Whether a ShaderLayer type declares `static requiresInteraction()`, as in the gallery.
+     *
+     * @param {string} [type] - ShaderLayer type.
+     * @returns {boolean}
+     */
+    function layerNeedsInteraction(type) {
+        const Klass = type ? $.FlexRenderer.ShaderLayerRegistry.get(type) : null;
+        return !!Klass && typeof Klass.requiresInteraction === "function" && Klass.requiresInteraction() === true;
+    }
+
+    /**
+     * Whether any node in a graph reads pointer state, i.e. its class declares
+     * `static requiresInteraction()` returning true (the same convention as ShaderLayers).
+     *
+     * @param {object} [graph] - Graph config.
+     * @returns {boolean}
+     */
+    function graphNeedsInteraction(graph) {
+        return true;
+    }
 
     const panes = [originalPane, modularPane];
 
@@ -415,13 +503,23 @@
 
     /**
      * The original ShaderLayer config for the selected preset, or null when there is none
-     * (or its layer type is not registered).
+     * (or its layer type is not registered). An entry with `config` is a whole layer config
+     * (e.g. a group) and is used as given; otherwise it is one layer type with its params.
      */
     function buildOriginalLayerConfig() {
         const original = state.preset && state.preset.original;
 
         if (!original || !$.FlexRenderer.ShaderLayerRegistry.get(original.type)) {
             return null;
+        }
+
+        if (original.config) {
+            return {
+                [ORIGINAL_LAYER_ID]: $.extend(
+                    { name: `${state.preset.title} (${original.type})` },
+                    cloneJson(original.config)
+                )
+            };
         }
 
         return {
@@ -624,6 +722,11 @@
             pane.dom.viewport.removeEventListener("contextmenu", pane.interactionContextMenuGuard, true);
             pane.interactionContextMenuGuard = null;
         }
+        if (pane.viewportLinkCleanup) {
+            pane.viewportLinkCleanup();
+            pane.viewportLinkCleanup = null;
+        }
+        pane.interactive = false;
         pane.dom.controls.innerHTML = "";
         pane.dom.viewport.innerHTML = "";
         pane.dom.viewport.appendChild(el("div", "placeholder", message || "building…"));
@@ -631,43 +734,67 @@
 
     // ------------------------------------------------------------- linked views
 
-    let syncingViewports = false;
+    /**
+     * The pane whose viewer the user last acted on; only its view changes propagate.
+     *
+     * @type {?object}
+     */
+    let viewportLeader = null;
 
     /**
-     * Mirror one viewer's zoom and centre onto the other pane's viewer.
+     * Make the other pane's viewer follow this one.
      *
-     * Both viewers open the same sources, so viewport coordinates correspond. Applying an
-     * identical view raises no further change, so the two converge instead of ping-ponging.
+     * Only the leader propagates, and it sends its *current* (animated) zoom and centre every
+     * frame, applied immediately: the follower then plays the leader's animation frame by
+     * frame, and never writes back. Writing back (or sending target values) would snap the
+     * leader to the end of its own animation on every frame and cut zoom and fling short.
+     *
+     * Leadership changes only on real input (not on hover), so momentum after a drag keeps
+     * propagating until the user acts in the other viewer. Both viewers open the same
+     * sources in same-sized viewports, so their viewport coordinates correspond.
      */
     function linkViewport(pane) {
         const viewer = pane.viewer;
+        const claim = () => {
+            viewportLeader = pane;
+        };
+        const inputs = ["pointerdown", "wheel", "keydown"];
+
+        inputs.forEach((type) => pane.dom.viewport.addEventListener(type, claim, true));
+        pane.viewportLinkCleanup = () => {
+            inputs.forEach((type) => pane.dom.viewport.removeEventListener(type, claim, true));
+        };
 
         viewer.addHandler("viewport-change", () => {
-            const other = pane === originalPane ? modularPane : originalPane;
-
-            if (syncingViewports || !other.viewer || !other.viewer.viewport || other.viewer === viewer) {
+            if (viewportLeader !== pane) {
                 return;
             }
 
-            syncingViewports = true;
-            try {
-                other.viewer.viewport.zoomTo(viewer.viewport.getZoom(), null, true);
-                other.viewer.viewport.panTo(viewer.viewport.getCenter(), true);
-            } finally {
-                syncingViewports = false;
+            const other = otherPane(pane);
+
+            if (!other.viewer || !other.viewer.viewport) {
+                return;
             }
+
+            other.viewer.viewport.zoomTo(viewer.viewport.getZoom(true), null, true);
+            other.viewer.viewport.panTo(viewer.viewport.getCenter(true), true);
         });
     }
 
     /**
      * Build one pane's viewer for the selected preset: its sources, framing and live config.
      *
-     * Interaction forwarding is always on, since either side may contain an interactive layer
-     * or node (the fisheye lens); viewerInputCaptureMode "none" keeps normal pan and zoom.
+     * As in the gallery, pointer forwarding is enabled only when the pane's layer (or a node
+     * of its graph) reads pointer state; viewerInputCaptureMode "none" keeps pan and zoom.
+     *
+     * @param {object} pane - Pane to build.
+     * @param {object} [options]
+     * @param {object} [options.keepBounds] - Viewport bounds to restore instead of the preset framing.
      */
-    function buildViewer(pane) {
+    function buildViewer(pane, options = {}) {
         const preset = state.preset;
         const config = pane.buildConfig();
+        const needsInteraction = pane.needsInteraction();
 
         if (!config) {
             teardownViewer(pane, pane.emptyMessage());
@@ -690,11 +817,12 @@
                     debug: false,
                     webGLPreferredVersion: "2.0",
                     sharedContextKey: SHARED_CONTEXT_KEY,
-                    interaction: {
+                    interaction: needsInteraction ? {
                         enabled: true,
                         preventContextMenu: true,
+                        // Keep normal pan/zoom available; pointer events are still forwarded.
                         viewerInputCaptureMode: "none"
-                    },
+                    } : false,
                     htmlHandler: (shaderLayer, shaderConfig) => mountControls(pane, shaderLayer, shaderConfig),
                     htmlReset: () => {
                         pane.dom.controls.innerHTML = "";
@@ -722,18 +850,25 @@
                     }
                     // Frame once, off the first image: home bounds exist only after it opens.
                     if (index === 0) {
-                        fitPresetView(viewer, preset);
+                        if (options.keepBounds) {
+                            viewer.viewport.fitBounds(options.keepBounds, true);
+                        } else {
+                            fitPresetView(viewer, preset);
+                        }
                     }
                 }
             });
         });
 
-        // Browser-level fallback, even if a viewer stops propagation before the drawer's
-        // own contextmenu listener sees the event.
-        const contextMenuGuard = (event) => event.preventDefault();
-        pane.interactionContextMenuGuard = contextMenuGuard;
-        pane.dom.viewport.addEventListener("contextmenu", contextMenuGuard, true);
-        installInteractionBridge(pane, viewer);
+        if (needsInteraction) {
+            // Browser-level fallback, even if a viewer stops propagation before the drawer's
+            // own contextmenu listener sees the event.
+            const contextMenuGuard = (event) => event.preventDefault();
+            pane.interactionContextMenuGuard = contextMenuGuard;
+            pane.dom.viewport.addEventListener("contextmenu", contextMenuGuard, true);
+            installInteractionBridge(pane, viewer);
+        }
+        pane.interactive = needsInteraction;
         linkViewport(pane);
 
         applyConfig(pane);
@@ -848,7 +983,9 @@
         const original = buildOriginalLayerConfig();
         originalPane.dom.types.textContent = "";
         if (original) {
-            originalPane.dom.types.appendChild(el("code", null, original[ORIGINAL_LAYER_ID].type));
+            const layer = original[ORIGINAL_LAYER_ID];
+            const nested = Object.values(layer.shaders || {}).map((shader) => shader.type);
+            [...new Set([layer.type, ...nested])].forEach((type) => originalPane.dom.types.appendChild(el("code", null, type)));
         }
 
         // Modular ShaderLayer card.
@@ -937,7 +1074,8 @@
         state.edited = false;
         state.diagnostics = result.diagnostics;
 
-        panes.forEach(buildViewer);
+        viewportLeader = null;
+        panes.forEach((pane) => buildViewer(pane));
         renderCards();
         syncEditorFromLiveGraph("select-preset");
     }
@@ -1023,7 +1161,14 @@
         state.edited = true;
         state.diagnostics = result.diagnostics;
 
-        applyConfig(modularPane);
+        if (modularPane.viewer && modularPane.needsInteraction() !== modularPane.interactive) {
+            // Pointer forwarding is fixed when the viewer is created: rebuild, keeping the view.
+            const bounds = modularPane.viewer.viewport.getBounds(true);
+            buildViewer(modularPane, { keepBounds: bounds });
+        } else {
+            applyConfig(modularPane);
+        }
+
         renderCards();
         setEditorStatus("Draft applied to the modular viewer.", "ok");
     }
