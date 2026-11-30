@@ -86,6 +86,36 @@
                     outputs: outputs,
                 };
             }
+
+            static inputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["value", {
+                                description: "Scalar intensity used to scale the selected color.",
+                                types: [{ type: "float" }],
+                            }],
+                            ["alpha", {
+                                description: "Opacity value used as the alpha of the output color.",
+                                types: [{ type: "float" }],
+                            }],
+                        ]),
+                    },
+                ];
+            }
+
+            static outputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["color", {
+                                description: "RGBA color produced as vec4(color * value, alpha).",
+                                types: [{ type: "vec4" }],
+                            }],
+                        ]),
+                    },
+                ];
+            }
         }
     );
 })(OpenSeadragon);

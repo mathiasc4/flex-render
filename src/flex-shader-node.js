@@ -120,6 +120,42 @@
     /**
      * @typedef {Map<string, PortRef>} PortRefs
      */
+
+    /**
+     * One value type a documented port can carry.
+     *
+     * @typedef {object} PortValueTypeDoc
+     * @property {PortValueType} type - Value type carried by the port when `conditions` hold.
+     * @property {string} [description] - Optional human-readable note specific to this type.
+     * @property {Array<string>} [conditions] - Optional human-readable conditions on params (ANDed), e.g. `"channelIndexes.length === 1"`. Omit when the type is unconditional.
+     */
+
+    /**
+     * @typedef {object} PortDoc
+     * @property {Array<PortValueTypeDoc>} types - Possible value types carried by the port.
+     * @property {string} [description] - Optional human-readable port description.
+     */
+
+    /**
+     * One port layout (shape) of a node; a node can document several alternative shapes.
+     *
+     * @typedef {object} PortsDoc
+     * @property {Map<string, PortDoc>} shape - Ports present in this shape, keyed by port name.
+     * @property {Array<string>} [conditions] - Optional human-readable conditions on params (ANDed) under which this shape applies, e.g. `"mode === 0"`. Omit when the shape is unconditional.
+     */
+
+    /**
+     * Documentation-only port docs declared by static `inputDocs()` and `outputDocs()`.
+     *
+     * Each item is an alternative port shape; exactly one applies to a node instance.
+     * Conditions are display strings, never evaluated: the authoritative ports are still
+     * resolved by `resolveInputPorts()` / `resolveOutputPorts()`.
+     *
+     * This descriptor is used by ShaderConfigurator for generated documentation,
+     * schema metadata, and node palettes.
+     *
+     * @typedef {Array<PortsDoc>} PortsDocs
+     */
     // endregion
 
     /**
@@ -357,6 +393,34 @@
          */
         static description() {
             return "";
+        }
+
+        /**
+         * Optional documentation-only static input port docs.
+         *
+         * Override RECOMMENDED when the node overrides `resolveInputPorts()`.
+         *
+         * This descriptor is used by ShaderConfigurator for generated documentation,
+         * schema metadata, and node palettes.
+         *
+         * @returns {PortsDocs}
+         */
+        static inputDocs() {
+            return [];
+        }
+
+        /**
+         * Optional documentation-only static output port docs.
+         *
+         * Override RECOMMENDED.
+         *
+         * This descriptor is used by ShaderConfigurator for generated documentation,
+         * schema metadata, and node palettes.
+         *
+         * @returns {PortsDocs}
+         */
+        static outputDocs() {
+            return [];
         }
 
         /**

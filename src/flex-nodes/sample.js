@@ -12,6 +12,11 @@
         ["bottom_right", 1, 1]
     ]);
 
+    const channelTypeDocs = Object.freeze([1, 2, 3, 4].map(count => Object.freeze({
+        type: count === 1 ? "float" : `vec${count}`,
+        conditions: Object.freeze([`channelIndexes.length === ${count}`]),
+    })));
+
     $.FlexRenderer.ShaderNodeClassRegistry.register(
         class extends $.FlexRenderer.ShaderNode {
             static type() {
@@ -169,6 +174,33 @@
                     statements: statements,
                     outputs: outputs,
                 };
+            }
+
+            static outputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["value", {
+                                description: "Value sampled from selected source channels.",
+                                types: channelTypeDocs,
+                            }],
+                        ]),
+                        conditions: [
+                            "mode === 0",
+                        ],
+                    },
+                    {
+                        shape: new Map(neighborhood3x3NamesAndOffsets.map(
+                            ([name]) => [name, {
+                                description: `Sample at the ${name} position.`,
+                                types: channelTypeDocs,
+                            }]
+                        )),
+                        conditions: [
+                            "mode === 1",
+                        ],
+                    },
+                ];
             }
         }
     );

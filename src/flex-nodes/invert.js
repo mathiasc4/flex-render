@@ -1,5 +1,10 @@
 (function ($) {
 
+    const channelCountTypeDocs = Object.freeze([1, 2, 3, 4].map(count => Object.freeze({
+        type: count === 1 ? "float" : `vec${count}`,
+        conditions: Object.freeze([`channelCount === ${count}`]),
+    })));
+
     $.FlexRenderer.ShaderNodeClassRegistry.register(
         class extends $.FlexRenderer.ShaderNode {
             static type() {
@@ -69,6 +74,32 @@
                     statements: statements,
                     outputs: outputs,
                 };
+            }
+
+            static inputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["value", {
+                                description: "Value to be inverted.",
+                                types: channelCountTypeDocs,
+                            }],
+                        ]),
+                    },
+                ];
+            }
+
+            static outputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["inverted", {
+                                description: "Inverted value.",
+                                types: channelCountTypeDocs,
+                            }],
+                        ]),
+                    },
+                ];
             }
         }
     );

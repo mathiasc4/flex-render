@@ -12,6 +12,11 @@
         "bottom_right",
     ]);
 
+    const channelCountTypeDocs = Object.freeze([1, 2, 3, 4].map(count => Object.freeze({
+        type: count === 1 ? "float" : `vec${count}`,
+        conditions: Object.freeze([`channelCount === ${count}`]),
+    })));
+
     $.FlexRenderer.ShaderNodeClassRegistry.register(
         /**
          * Node that computes Sobel X/Y gradients from a 3x3 neighborhood.
@@ -104,6 +109,36 @@
                     outputs: outputs,
                 };
             }
+
+            static inputDocs() {
+                return [
+                    {
+                        shape: new Map(neighborhood3x3Names.map(
+                            name => [name, {
+                                description: `Sample at the ${name} position.`,
+                                types: channelCountTypeDocs,
+                            }]
+                        )),
+                    },
+                ];
+            }
+
+            static outputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["gx", {
+                                description: "Sobel X gradient.",
+                                types: channelCountTypeDocs,
+                            }],
+                            ["gy", {
+                                description: "Sobel Y gradient.",
+                                types: channelCountTypeDocs,
+                            }],
+                        ]),
+                    },
+                ];
+            }
         }
     );
 
@@ -183,6 +218,36 @@
                     statements: statements,
                     outputs: outputs,
                 };
+            }
+
+            static inputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["gx", {
+                                description: "X gradient value.",
+                                types: channelCountTypeDocs,
+                            }],
+                            ["gy", {
+                                description: "Y gradient value.",
+                                types: channelCountTypeDocs,
+                            }],
+                        ]),
+                    },
+                ];
+            }
+
+            static outputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["magnitude", {
+                                description: "Scalar gradient magnitude.",
+                                types: [{ type: "float" }],
+                            }],
+                        ]),
+                    },
+                ];
             }
         }
     );

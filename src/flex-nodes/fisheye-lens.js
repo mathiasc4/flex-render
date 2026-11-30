@@ -1,5 +1,10 @@
 (function ($) {
 
+    const channelTypeDocs = Object.freeze([1, 2, 3, 4].map(count => Object.freeze({
+        type: count === 1 ? "float" : `vec${count}`,
+        conditions: Object.freeze([`channelIndexes.length === ${count}`]),
+    })));
+
     $.FlexRenderer.ShaderNodeClassRegistry.register(
         /**
          * Interactive fisheye lens sampling.
@@ -268,6 +273,19 @@ ${outputType} ${sampleFnName}() {
                     statements: statements,
                     outputs: outputs,
                 };
+            }
+
+            static outputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["value", {
+                                description: "Sampled source value assembled from the configured channel indexes.",
+                                types: channelTypeDocs,
+                            }],
+                        ]),
+                    },
+                ];
             }
         }
     );

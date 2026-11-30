@@ -114,6 +114,32 @@ if (${showsName}) {
                     outputs: outputs,
                 };
             }
+
+            static inputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["value", {
+                                description: "Data value to be encoded.",
+                                types: [{ type: "float" }],
+                            }],
+                        ]),
+                    },
+                ];
+            }
+
+            static outputDocs() {
+                return [
+                    {
+                        shape: new Map([
+                            ["color", {
+                                description: "RGBA color produced as vec4(color, value).",
+                                types: [{ type: "vec4" }],
+                            }],
+                        ]),
+                    },
+                ];
+            }
         }
     );
 
