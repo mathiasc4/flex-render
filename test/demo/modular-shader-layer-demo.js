@@ -1,1051 +1,1174 @@
-const MODULAR_SHADER_LAYER_PRESETS = Object.freeze([
-    {
-        id: "default",
-        label: "Identity",
-        name: "Modular Identity",
-        graph: {
-            nodes: {
-                "src": {
-                    type: "sample",
-                    params: {
-                        "sourceIndex": 0,
-                        "channelIndexes": [0, 1, 2, 3],
-                        "mode": 0,
-                    },
-                },
-            },
-            output: "src.value",
-        },
-    },
-    {
-        id: "fisheye_lens",
-        label: "Fisheye Lens",
-        name: "Modular Fisheye Lens",
-        graph: {
-            nodes: {
-                "fisheye": {
-                    type: "fisheye-lens-sample",
-                    params: {
-                        "sourceIndex": 0,
-                        "channelIndexes": [0, 1, 2, 3],
-                    },
-                },
-            },
-            output: "fisheye.value",
-        },
-    },
-    {
-        id: "invert",
-        label: "Invert",
-        name: "Modular Invert",
-        graph: {
-            nodes: {
-                "src": {
-                    type: "sample",
-                    params: {
-                        "sourceIndex": 0,
-                        "channelIndexes": [0, 1, 2],
-                        "mode": 0,
-                    },
-                },
-                "invert": {
-                    type: "invert",
-                    params: {
-                        "channelCount": 3,
-                    },
-                    inputs: {
-                        "value": "src.value",
-                    }
-                }
-            },
-            output: "invert.inverted",
-        },
-    },
-    {
-        id: "gamma",
-        label: "Gamma",
-        name: "Modular Gamma",
-        graph: {
-            nodes: {
-                "src": {
-                    type: "sample",
-                    params: {
-                        "sourceIndex": 0,
-                        "channelIndexes": [0, 1, 2],
-                        "mode": 0,
-                    },
-                },
-                "gamma": {
-                    type: "gamma",
-                    params: {
-                        "channelCount": 3,
-                    },
-                    inputs: {
-                        "value": "src.value",
-                    }
-                }
-            },
-            output: "gamma.adjusted",
-        },
-    },
-    {
-        id: "heatmap",
-        label: "Heatmap",
-        name: "Modular Heatmap",
-        graph: {
-            nodes: {
-                "src": {
-                    type: "sample",
-                    params: {
-                        "sourceIndex": 0,
-                        "channelIndexes": [0],
-                        "mode": 0,
-                    },
-                },
-                "heatmap": {
-                    type: "heatmap",
-                    inputs: {
-                        "value": "src.value",
-                    }
-                }
-            },
-            output: "heatmap.color",
-        },
-    },
-    {
-        id: "sobel",
-        label: "Sobel Edge Detection",
-        name: "Modular Sobel Edge Detection",
-        graph: {
-            nodes: {
-                "src_rgb": {
-                    type: "sample",
-                    params: {
-                        "sourceIndex": 0,
-                        "channelIndexes": [0, 1, 2],
-                        "mode": 1,
-                    },
-                },
-                "src_a": {
-                    type: "sample",
-                    params: {
-                        "sourceIndex": 0,
-                        "channelIndexes": [3],
-                        "mode": 0,
-                    },
-                },
-                "sobel_gradient": {
-                    type: "sobel-gradient",
-                    params: {
-                        channelCount: 3,
-                    },
-                    inputs: {
-                        "top_left": "src_rgb.top_left",
-                        "top": "src_rgb.top",
-                        "top_right": "src_rgb.top_right",
-                        "left": "src_rgb.left",
-                        "center": "src_rgb.center",
-                        "right": "src_rgb.right",
-                        "bottom_left": "src_rgb.bottom_left",
-                        "bottom": "src_rgb.bottom",
-                        "bottom_right": "src_rgb.bottom_right",
-                    },
-                },
-                "gradient_magnitude": {
-                    type: "gradient-magnitude",
-                    params: {
-                        channelCount: 3,
-                    },
-                    inputs: {
-                        "gx": "sobel_gradient.gx",
-                        "gy": "sobel_gradient.gy",
-                    },
-                },
-                "colorize": {
-                    type: "colorize",
-                    params: {
-                        grayscale: true,
-                    },
-                    inputs: {
-                        "value": "gradient_magnitude.magnitude",
-                        "alpha": "src_a.value",
-                    },
-                }
-            },
-            output: "colorize.color",
-        },
-    },
-]);
-
-const CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID = "custom";
-
 /**
- * Image sources available to the modular ShaderLayer demo.
+ * Modular shader layer demo.
  *
- * @type {object[]}
+ * Every registered graph config template (ShaderNodeGraphConfigTemplateRegistry) is a preset,
+ * shown in two viewers side by side: the original ShaderLayer it was translated from, and a
+ * `modular` shader layer running the node graph. Picking a preset rebuilds both viewers with
+ * that preset's data and loads the graph into the node graph editor. Editor changes reach the
+ * modular viewer only through "Apply to modular viewer", and never change the template.
+ * Both viewers pan and zoom together.
+ *
+ * Page structure, data sources and viewer setup follow the shader gallery
+ * (shader-gallery.js); all data comes from ./synthetic-pathology-sources.js.
  */
-const IMAGE_SOURCES = [
-    {
-        key: "rainbow",
-        label: "Rainbow Grid",
-        tileSource: "../data/testpattern.dzi",
-    },
-    {
-        key: "leaves",
-        label: "Leaves",
-        tileSource: "../data/iiif_2_0_sizes/info.json",
-    },
-    {
-        key: "a",
-        label: "A",
-        tileSource: {
-            type: "image",
-            url: "../data/A.png",
-        },
-    },
-    {
-        key: "bblue",
-        label: "Blue B",
-        tileSource: {
-            type: "image",
-            url: "../data/BBlue.png",
-        },
-    },
-    {
-        key: "duomo",
-        label: "Duomo",
-        tileSource: "https://openseadragon.github.io/example-images/duomo/duomo.dzi",
-    },
-];
 
-const MODULAR_SHADER_LAYER_ID = "modular";
+/*
+ * Shader parameter names (use_channel0, ...) and node control names (fg_color, ...) are
+ * public config keys, so they are snake_case by definition.
+ */
+/* eslint-disable camelcase */
+(function($) {
 
+    const SP = $.SyntheticPathology;
+    const GRAPH_TEMPLATES = $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry;
+    const NODE_CLASSES = $.FlexRenderer.ShaderNodeClassRegistry;
 
+    const LAYER_ID = "modular";
+    const ORIGINAL_LAYER_ID = "original";
+    const DEFAULT_PRESET_ID = "identity";
+    const SHARED_CONTEXT_KEY = "modular-demo";
+    const EDITOR_HEIGHT = 640;
 
-const drawer = "flex-renderer";
-const drawerOptions = {
-    "flex-renderer": {
-        debug: false,
-        webGLPreferredVersion: "2.0",
-        interaction: {
-            enabled: true,
-            preventContextMenu: true,
-            notifyOnMove: false,
-            viewerInputCaptureMode: "none",
-        },
-        htmlHandler: renderShaderLayerControls,
-        htmlReset: resetShaderLayerControls,
-    },
-};
+    // ------------------------------------------------------------ source helpers
 
-const viewportMargins = {
-    left: 100,
-    top: 0,
-    right: 0,
-    bottom: 50,
-};
+    const SLIDE = "slide";   // placeholder replaced by the resolved slide source
 
-$("#title-w").html("OpenSeadragon viewer using FlexRenderer");
-
-const viewer = window.viewer = OpenSeadragon({
-    id: "drawer-canvas",
-    prefixUrl: "../../openseadragon/images/",
-    minZoomImageRatio: 0.01,
-    maxZoomPixelRatio: 100,
-    smoothTileEdgesMinZoom: 1.1,
-    crossOriginPolicy: "Anonymous",
-    ajaxWithCredentials: false,
-    drawer: drawer,
-    drawerOptions: drawerOptions,
-    blendTime: 0,
-    showNavigator: true,
-    viewportMargins: viewportMargins,
-});
-
-const indexedImageSources = IMAGE_SOURCES.map((source, index) => ({
-    index,
-    label: source.label,
-}));
-
-IMAGE_SOURCES.forEach((source) => {
-    viewer.addTiledImage({
-        tileSource: source.tileSource,
-    });
-});
-
-let shaderLayerConfig = {
-    [MODULAR_SHADER_LAYER_ID]: {
-        type: "modular",
-        visible: 1,
-        fixed: false,
-        tiledImages: [0],
-        graph: MODULAR_SHADER_LAYER_PRESETS[0].graph,
-    },
-};
-
-let shaderLayerOrder = [MODULAR_SHADER_LAYER_ID];
-
-let pendingGraphText = null;
-let modularConfigDiagnostics = undefined;
-let modularConfigAnalysis = null;
-let selectedShaderPresetId = "default";
-let nodeGraphEditor = null;
-
-function renderShaderLayerControls(shaderLayer, shaderConfig) {
-    const container = document.getElementById("my-shader-ui-container");
-
-    if (!container || !shaderLayer) {
-        return "";
+    function he(extra) {
+        return $.extend({ type: "synthetic-he" }, extra || {});
     }
 
-    const wrapper = document.createElement("div");
-    wrapper.className = "shader-control-card shader-control-card--top";
-    wrapper.style.marginBottom = "6px";
-    wrapper.style.padding = "6px";
-    wrapper.style.border = "1px solid #d1d5db";
-    wrapper.style.borderRadius = "0";
-    wrapper.style.background = "#ffffff";
-
-    const header = document.createElement("div");
-    header.style.display = "flex";
-    header.style.alignItems = "flex-start";
-    header.style.justifyContent = "space-between";
-    header.style.gap = "10px";
-    header.style.marginBottom = "6px";
-
-    const titleWrap = document.createElement("div");
-    titleWrap.style.minWidth = "0";
-    titleWrap.appendChild(createShaderControlTitle(shaderConfig));
-
-    header.appendChild(titleWrap);
-    header.appendChild(createBadge("Modular", {
-        border: "1px solid #9ca3af",
-        background: "#ffffff",
-    }));
-    wrapper.appendChild(header);
-
-    if (shaderLayer.error) {
-        const errorNode = document.createElement("div");
-        errorNode.style.marginBottom = "8px";
-        errorNode.style.color = "#b91c1c";
-        errorNode.style.fontSize = "12px";
-        errorNode.textContent = shaderLayer.error;
-        wrapper.appendChild(errorNode);
+    function scalar(field) {
+        return { type: "synthetic-scalar", field: field };
     }
 
-    const controls = document.createElement("div");
-    controls.className = "shader-control-card__controls";
-    controls.innerHTML = shaderLayer.htmlControls();
-    wrapper.appendChild(controls);
+    const IF_SOURCE = { type: "synthetic-if" };
 
-    container.appendChild(wrapper);
-    return "";
-}
-
-function resetShaderLayerControls() {
-    const container = document.getElementById("my-shader-ui-container");
-
-    if (container) {
-        container.innerHTML = "";
+    // Marks a source that should be sampled nearest-neighbour: class/label maps
+    // must not be interpolated into values that belong to no class.
+    function crisp(source) {
+        return { tileSource: source, crisp: true };
     }
-}
 
-function createShaderControlTitle(shaderConfig) {
-    const title = document.createElement("div");
-    title.style.fontWeight = "600";
-    title.style.margin = "0";
-    title.textContent = shaderConfig.name || shaderConfig.type;
+    /**
+     * A small procedurally drawn annotation stamp for the `texture` preset.
+     *
+     * Opaque white background on purpose: the texture node blends with
+     * min(slide.rgb, texture.rgb), and white is the identity for min(), so the stamp
+     * reads as a watermark instead of blanking the slide.
+     */
+    function makeAnnotationTexture() {
+        const size = 256;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
 
-    return title;
-}
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, size, size);
 
-function createBadge(text, style = {}) {
-    const badge = document.createElement("span");
-    badge.textContent = text;
-    badge.style.fontSize = "11px";
-    badge.style.padding = "2px 6px";
-    badge.style.borderRadius = "999px";
-    badge.style.color = "#374151";
-    badge.style.whiteSpace = "nowrap";
+        ctx.strokeStyle = "#1d6f8c";
+        ctx.lineWidth = 6;
+        ctx.strokeRect(14, 14, size - 28, size - 28);
 
-    Object.assign(badge.style, style);
-    return badge;
-}
-
-function renderImageSourceIndexPanel() {
-    const rows = indexedImageSources.map((source) => `
-        <tr>
-            <td>${escapeHtml(source.label)}</td>
-            <td><code>${source.index}</code></td>
-        </tr>
-    `).join("");
-
-    setPanelHtml("image-source-index-panel", `
-        <h3>Image sources</h3>
-        <table class="image-source-index-table">
-            <thead>
-                <tr>
-                    <th>Label</th>
-                    <th>Index</th>
-                </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-        </table>
-    `);
-}
-
-function renderShaderConfigPanel() {
-    const shaderConfig = shaderLayerConfig[MODULAR_SHADER_LAYER_ID];
-
-    setPanelHtml("shader-config-panel", `
-        <h3>Shader layer configuration</h3>
-        ${renderModularShaderConfigCard(shaderConfig)}
-        <p class="shader-config-help">
-            This demo contains one fixed <code>modular</code> shader layer.
-            Edit the layer name, choose the image source, or replace the graph JSON below.
-            The graph must compile to a <code>vec4</code> output. Press <code>Ctrl/Cmd+Enter</code> in the editor to commit immediately.
-        </p>
-    `);
-
-    bindShaderConfigPanelEvents();
-}
-
-function renderModularShaderConfigCard(shaderConfig) {
-    const name = shaderConfig.name || MODULAR_SHADER_LAYER_ID;
-    const selectedIndex = Array.isArray(shaderConfig.tiledImages) && shaderConfig.tiledImages.length ?
-        Number(shaderConfig.tiledImages[0]) :
-        0;
-
-    const graphText = pendingGraphText !== null ?
-        pendingGraphText : JSON.stringify(getGraphConfig(shaderConfig), null, 4);
-
-    const diagnosticsHtml = renderGraphDiagnostics(modularConfigDiagnostics);
-
-    return `
-        ${renderShaderPresetPanel()}
-        <ul class="shader-config-list">
-            <li class="shader-config-item" data-shader-id="${escapeHtml(MODULAR_SHADER_LAYER_ID)}">
-                <div class="shader-config-row shader-config-row--modular">
-                    <label class="shader-config-field-label shader-config-row__name">
-                        Name
-                        <input
-                            type="text"
-                            class="shader-config-name-input"
-                            value="${escapeHtml(name)}"
-                        >
-                    </label>
-
-                    <div class="shader-config-row__selectors">
-                        <div class="shader-config-row__type">
-                            <label class="shader-config-field-label">
-                                Type
-                                <span class="shader-config-type-locked">modular</span>
-                            </label>
-                        </div>
-
-                        <div class="shader-config-row__image">
-                            <label class="shader-config-field-label">
-                                Image
-                                <select class="shader-config-image-index-select">
-                                    ${renderImageIndexOptions(selectedIndex)}
-                                </select>
-                            </label>
-                        </div>
-                    </div>
-
-                    <div class="shader-config-row__module">
-                        <label class="shader-config-field-label">
-                            Modular configuration <span class="shader-config-type-locked">graph JSON</span>
-                            <textarea
-                                class="shader-config-module-textarea"
-                                spellcheck="false"
-                            >${escapeHtml(graphText)}</textarea>
-                        </label>
-                        ${diagnosticsHtml}
-                    </div>
-                </div>
-            </li>
-        </ul>
-    `;
-}
-
-/**
- * Render the preset selector above the modular graph editor.
- *
- * @returns {string} Preset selector HTML.
- */
-function renderShaderPresetPanel() {
-    const preset = getShaderPreset(selectedShaderPresetId);
-    const description = preset ?
-        preset.description :
-        "Manual graph configuration. Editing the name or JSON marks the selection as custom.";
-
-    return `
-        <div class="shader-config-preset-panel">
-            <label class="shader-config-field-label">
-                Preset shader layer configuration
-                <select class="shader-config-preset-select">
-                    ${renderShaderPresetOptions()}
-                </select>
-            </label>
-            <p class="shader-config-preset-description">
-                ${escapeHtml(description)}
-            </p>
-        </div>
-    `;
-}
-
-/**
- * Render preset selector options.
- *
- * @returns {string} Preset option HTML.
- */
-function renderShaderPresetOptions() {
-    const customSelected = selectedShaderPresetId === CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID ? "selected" : "";
-
-    return `
-        <option value="${CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID}" ${customSelected}>Custom / manual JSON</option>
-        ${MODULAR_SHADER_LAYER_PRESETS.map((preset) => {
-        const selected = preset.id === selectedShaderPresetId ? "selected" : "";
-
-        return `
-                <option value="${escapeHtml(preset.id)}" ${selected}>
-                    ${escapeHtml(preset.label)}
-                </option>
-            `;
-    }).join("")}
-    `;
-}
-
-/**
- * Return a preset by id.
- *
- * @param {string} id - Preset id.
- * @returns {object|undefined} Matching preset.
- */
-function getShaderPreset(id) {
-    return MODULAR_SHADER_LAYER_PRESETS.find((preset) => preset.id === id);
-}
-
-function renderImageIndexOptions(selectedIndex) {
-    return indexedImageSources.map((source) => {
-        const selected = source.index === selectedIndex ? "selected" : "";
-
-        return `
-            <option value="${source.index}" ${selected}>
-                ${escapeHtml(source.label)} (${source.index})
-            </option>
-        `;
-    }).join("");
-}
-
-function bindShaderConfigPanelEvents() {
-    $(".shader-config-preset-select").on("change", function() {
-        if (this.value === CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID) {
-            selectedShaderPresetId = CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID;
-            renderShaderConfigPanel();
-            return;
+        ctx.strokeStyle = "rgba(29, 111, 140, 0.35)";
+        ctx.lineWidth = 3;
+        for (let i = -size; i < size * 2; i += 26) {
+            ctx.beginPath();
+            ctx.moveTo(i, 0);
+            ctx.lineTo(i - size, size);
+            ctx.stroke();
         }
 
-        applyShaderLayerPreset(this.value);
-    });
+        ctx.fillStyle = "#0f4d63";
+        ctx.font = "bold 46px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("ROI", size / 2, size / 2);
 
-    $(".shader-config-name-input").on("change", function() {
-        const shaderConfig = shaderLayerConfig[MODULAR_SHADER_LAYER_ID];
-
-        selectedShaderPresetId = CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID;
-        shaderConfig.name = this.value.trim() || MODULAR_SHADER_LAYER_ID;
-        applyShaderLayerGuiConfig();
-        renderShaderConfigPanel();
-    });
-
-    $(".shader-config-image-index-select").on("change", function() {
-        const shaderConfig = shaderLayerConfig[MODULAR_SHADER_LAYER_ID];
-
-        shaderConfig.tiledImages = [Number(this.value)];
-        applyShaderLayerGuiConfig();
-        renderShaderConfigPanel();
-
-        if (nodeGraphEditor) {
-            nodeGraphEditor.resize();
-        }
-    });
-
-    $(".shader-config-module-textarea").on("input", function() {
-        selectedShaderPresetId = CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID;
-        updateDraftGraphDiagnostics(this.value);
-    });
-
-    $(".shader-config-module-textarea").on("change", function() {
-        commitModularGraphFromText(this.value);
-    });
-
-    $(".shader-config-module-textarea").on("keydown", function(event) {
-        if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-            event.preventDefault();
-            commitModularGraphFromText(this.value);
-        }
-    });
-}
-
-/**
- * Apply a preset to the single modular ShaderLayer.
- *
- * The current image binding is intentionally preserved so users can compare
- * presets against the same image source.
- *
- * @param {string} presetId - Preset id.
- * @returns {void}
- */
-function applyShaderLayerPreset(presetId) {
-    const preset = getShaderPreset(presetId);
-    if (!preset) {
-        return;
+        return canvas.toDataURL("image/png");
     }
 
-    const shaderConfig = shaderLayerConfig[MODULAR_SHADER_LAYER_ID];
+    // Opening framings, in OpenSeadragon viewport coordinates (the slide is the unit square).
+    const VIEW_NUCLEAR = { x: 0.325, y: 0.385, size: 0.035 };
+    const VIEW_TISSUE = { x: 0.26, y: 0.32, size: 0.16 };
+    const VIEW_CELLULAR = { x: 0.28, y: 0.34, size: 0.2 };
 
-    const graph = preset.graph;
-    const result = analyzeGraphConfig(graph);
+    // ------------------------------------------------------------ preset metadata
 
-    OpenSeadragon.FlexRenderer.logDiagnostics(result.diagnostics);
-
-    selectedShaderPresetId = preset.id;
-    shaderConfig.name = preset.name;
-
-    if (result.diagnostics.hasErrors) {
-        pendingGraphText = JSON.stringify(graph, null, 4);
-        modularConfigDiagnostics = result.diagnostics ? result.diagnostics.items : [];
-        modularConfigAnalysis = result.analysis;
-        renderShaderConfigPanel();
-        return;
-    }
-
-    shaderConfig.graph = graph;
-    shaderConfig.cache = {};
-
-    pendingGraphText = null;
-    modularConfigDiagnostics = [];
-    modularConfigAnalysis = null;
-
-    applyShaderLayerGuiConfig();
-    renderShaderConfigPanel();
-}
-
-function resetDefaultGraph() {
-    applyShaderLayerPreset("default");
-}
-
-/**
- * Mount the standalone module graph editor into the demo panel.
- *
- * @returns {void}
- */
-function mountModuleGraphEditor() {
-    const container = document.getElementById("module-graph-editor-container");
-
-    if (nodeGraphEditor) {
-        nodeGraphEditor.destroy();
-        nodeGraphEditor = null;
-    }
-
-    container.innerHTML = "";
-
-    nodeGraphEditor = new OpenSeadragon.FlexRenderer.ShaderNodeGraphEditor(
-        container,
-        {
-            height: 560,
-            onDraftChange: () => {
-                setNodeGraphEditorStatus("Editor draft changed. Apply the graph editor changes to update the live shader layer.", "info");
-            },
-            onDiagnosticsChange: (event) => {
-                const diagnostics = event.diagnostics.items || [];
-                const errorCount = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
-
-                if (errorCount) {
-                    setNodeGraphEditorStatus(`${errorCount} graph editor diagnostic error(s). Fix them before applying.`, "error");
-                }
-            },
-            onApplySucceeded: () => {
-                setNodeGraphEditorStatus("Graph editor draft applied to the demo shader layer.", "ok");
-            },
-            onApplyFailed: (result) => {
-                const diagnostics = result.diagnostics.items || [];
-                const errorCount = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
-
-                setNodeGraphEditorStatus(`Graph editor apply failed with ${errorCount} error(s).`, "error");
-            },
+    /**
+     * Gallery-style presentation and data for each graph config template, keyed by template key.
+     *
+     * `sources` are the tiled images opened in the viewer; `tiledImages` are the indexes the
+     * modular layer binds (its source slot 0 is the first of them). Templates without an entry
+     * here still appear as presets, on the slide.
+     */
+    const PRESET_META = {
+        "identity": {
+            title: "H&E baseline",
+            blurb: "The unmodified slide through a single sample node. Everything else is measured against this.",
+            sources: [SLIDE],
+            tiledImages: [0]
         },
-    );
-
-    nodeGraphEditor.setDraftGraphConfig(
-        getGraphConfig(shaderLayerConfig[MODULAR_SHADER_LAYER_ID]),
-        {
-            updateSource: true,
+        "negative": {
+            title: "Negative",
+            view: VIEW_NUCLEAR,
+            blurb: "sample → invert on the RGB channels: the node-graph counterpart of the gallery's demo-registered negative layer.",
+            sources: [SLIDE],
+            tiledImages: [0]
         },
-    )
-
-    bindModuleGraphEditorPanelEvents();
-
-    nodeGraphEditor.resize();
-
-    setNodeGraphEditorStatus("Module graph editor ready.", "ok");
-}
-
-/**
- * Bind graph editor panel buttons.
- *
- * @returns {void}
- */
-function bindModuleGraphEditorPanelEvents() {
-    const applyButton = document.getElementById("module-graph-editor-apply");
-    const resetButton = document.getElementById("module-graph-editor-reset");
-
-    if (applyButton) {
-        applyButton.onclick = applyModuleGraphEditorDraft;
-    }
-
-    if (resetButton) {
-        resetButton.onclick = resetModuleGraphEditorDraft;
-    }
-}
-
-/**
- * Apply a valid graph editor draft into the demo ShaderLayer config.
- *
- * @returns {void}
- */
-function applyModuleGraphEditorDraft() {
-    if (!nodeGraphEditor) {
-        return;
-    }
-
-    const result = nodeGraphEditor.apply();
-
-    if (!result.ok) {
-        console.log("APPLY ATTEMPT NOT OK");
-        modularConfigAnalysis = result.analysis;
-        modularConfigDiagnostics = result.diagnostics || [];
-        renderShaderConfigPanel();
-        bindModuleGraphEditorPanelEvents();
-        return;
-    }
-
-    console.log("APPLY ATTEMPT OK");
-
-    const shaderConfig = shaderLayerConfig[MODULAR_SHADER_LAYER_ID];
-
-    selectedShaderPresetId = CUSTOM_MODULAR_SHADER_LAYER_PRESET_ID;
-    shaderConfig.graph = cloneJson(result.graphConfig);
-    shaderConfig.cache = {};
-
-    pendingGraphText = null;
-    modularConfigAnalysis = result.analysis;
-    modularConfigDiagnostics = result.diagnostics || [];
-
-    applyShaderLayerGuiConfig();
-    renderShaderConfigPanel();
-    bindModuleGraphEditorPanelEvents();
-    setNodeGraphEditorStatus("Graph editor changes applied to the live modular ShaderLayer.", "ok");
-}
-
-/**
- * Reset the graph editor draft from the current live demo graph config.
- *
- * @returns {void}
- */
-function resetModuleGraphEditorDraft() {
-    syncModuleGraphEditorFromConfig("reset-editor-draft");
-    setNodeGraphEditorStatus("Graph editor draft reset from the current shader layer config.", "ok");
-}
-
-/**
- * Replace the editor draft with the current demo graph config.
- *
- * @param {string} reason - Synchronization reason.
- * @returns {void}
- */
-function syncModuleGraphEditorFromConfig(reason) {
-    if (!nodeGraphEditor) {
-        return;
-    }
-
-    nodeGraphEditor.setDraftGraphConfig(
-        cloneJson(getGraphConfig(shaderLayerConfig[MODULAR_SHADER_ID])),
-        {
-            updateSource: true,
-            reason
+        "gamma": {
+            title: "Gamma",
+            view: VIEW_NUCLEAR,
+            blurb: "sample → gamma on the RGB channels. Gamma is a node control: change its default in the editor's inspector.",
+            sources: [SLIDE],
+            tiledImages: [0]
+        },
+        "sobel": {
+            title: "Sobel edges on the slide",
+            view: VIEW_NUCLEAR,
+            blurb: "A 3×3 RGB neighbourhood sample feeds sobel-gradient → gradient-magnitude → colorize, with the slide's " +
+                "alpha from a second sample. Nuclear membranes and the tissue border light up.",
+            sources: [SLIDE],
+            tiledImages: [0]
+        },
+        "stain-separation": {
+            title: "Hematoxylin, reconstructed",
+            view: VIEW_NUCLEAR,
+            blurb: "Ruifrok–Johnston deconvolution keeping the hematoxylin channel, re-rendered as the slide would look " +
+                "stained with hematoxylin alone. The node also outputs the raw concentration for further nodes.",
+            sources: [SLIDE],
+            tiledImages: [0],
+            note: "Intensity is a display gain and single-stain concentrations are small: raise its default in the inspector if the stain looks faint."
+        },
+        "threshold": {
+            title: "Global threshold",
+            view: VIEW_CELLULAR,
+            blurb: "One cut-off for the whole slide, on the red channel the template samples. " +
+                "Switch the sample node's channelIndexes to [1] in the editor to threshold the more hematoxylin-sensitive green.",
+            sources: [SLIDE],
+            tiledImages: [0]
+        },
+        "adaptive_threshold": {
+            title: "Adaptive threshold",
+            view: VIEW_CELLULAR,
+            blurb: "A local mean instead of a global cut-off. The node samples its own neighbourhood, measured in " +
+                "source-image pixels, so the decision boundary stays meaningful across zoom.",
+            sources: [SLIDE],
+            tiledImages: [0]
+        },
+        "heatmap": {
+            title: "Tumour probability heatmap",
+            blurb: "A continuous probability map through the heatmap node: thresholded colour with the value as opacity. " +
+                "Drag the threshold to sweep the boundary.",
+            sources: [SLIDE, scalar("tumour-prob")],
+            tiledImages: [1]
+        },
+        "colormap": {
+            title: "Four-class grade map",
+            blurb: "A discrete class map through the colormap node, with an advanced slider as the visibility mask.",
+            sources: [SLIDE, scalar("grade-classes")],
+            tiledImages: [1],
+            note: "Keeping colour steps equal to breaks + 1 relies on the node init hook (ShaderNodeGraph#init) being called by the modular layer."
+        },
+        "gridheatmap": {
+            title: "Nuclear density, grid cells",
+            blurb: "sample → colormap → grid-fade: the colormap drawn as cells whose interiors fade as you zoom in.",
+            sources: [SLIDE, scalar("nuclei-density")],
+            tiledImages: [1],
+            note: "Keeping colour steps equal to breaks + 1 relies on the node init hook (ShaderNodeGraph#init) being called by the modular layer."
+        },
+        "patternmap": {
+            title: "Invasive margin, patterned",
+            blurb: "sample → heatmap → pattern: a class membership shown through a sparse, zoom-stable pattern so the " +
+                "underlying data stays readable.",
+            sources: [SLIDE, scalar("class-invasive")],
+            tiledImages: [1]
+        },
+        "iconmap": {
+            title: "Class icons",
+            blurb: "The class map rendered as one repeated glyph per class. The node samples each marker cell at its centre.",
+            sources: [SLIDE, crisp(scalar("grade-classes"))],
+            tiledImages: [1],
+            note: "Up to 8 classes. Changing the number of breaks rebuilds the shader through the node init hook."
+        },
+        "bipolar-heatmap": {
+            title: "Expression, up and down",
+            blurb: "A diverging field centred on 0.5: up-regulated in the lesion, down-regulated in the reactive rim, " +
+                "transparent where there is no change.",
+            sources: [SLIDE, scalar("expression-delta")],
+            tiledImages: [1]
+        },
+        "edge": {
+            title: "Lesion contour",
+            blurb: "Only the iso-contour of a region mask, with separate colours for the inside and outside of the boundary.",
+            sources: [SLIDE, scalar("mask")],
+            tiledImages: [1]
+        },
+        "single_channel": {
+            title: "Multiplex IF, one marker",
+            view: VIEW_NUCLEAR,
+            blurb: "Channel 0 of the eight-marker IF stack through the input window and tint. Change the sample node's " +
+                "channelIndexes to pick another marker. Channel order: " + (SP && SP.markers ? SP.markers.join(", ") : "—") + ".",
+            sources: [IF_SOURCE],
+            tiledImages: [0]
+        },
+        "grid": {
+            title: "Image-anchored measurement grid",
+            blurb: "A grid in image pixels, not screen pixels: it pans and zooms with the slide, and adaptive_lod snaps " +
+                "the cell size so the on-screen spacing stays sane at every level.",
+            sources: [SLIDE],
+            tiledImages: [0]
+        },
+        "texture": {
+            title: "Atlas texture overlay",
+            view: VIEW_TISSUE,
+            blurb: "Blends an atlas-backed image over the slide with a min() mask, so a stamp drawn on white reads as a " +
+                "watermark. The demo seeds the atlas with a procedurally drawn stamp; the control still accepts uploads.",
+            sources: [SLIDE],
+            tiledImages: [0],
+            // Node controls live on the layer under their flattened name: m_<nodeId>_<control>.
+            seedTexture: { layerId: LAYER_ID, controlName: "m_texture_texture" }
+        },
+        "fisheye-lens": {
+            title: "Fisheye magnifier",
+            view: VIEW_TISSUE,
+            blurb: "Move the pointer over the viewer: the screen-space lens follows it. The lens button defaults to " +
+                "hover; set it to Primary in the controls to require a held mouse button.",
+            sources: [SLIDE],
+            tiledImages: [0],
+            note: "Pointer state is forwarded to the shader while normal viewer pan and zoom remain available."
         }
-    );
+    };
 
-    nodeGraphEditor.resize();
-}
+    /**
+     * The original ShaderLayer each template was translated from, with the channel selection the
+     * template's sample nodes use and otherwise default params, so both viewers start equivalent.
+     * `null` (or a template missing here) means there is no single original layer to compare with.
+     */
+    const ORIGINAL_LAYERS = {
+        "identity": { type: "identity", params: { use_channel0: "rgba" } },
+        "negative": null,   // the registry ships no invert/negative ShaderLayer
+        "gamma": { type: "identity", params: { use_channel0: "rgb", use_gamma: 1 } },
+        "sobel": { type: "sobel", params: { use_channel0: "rgb" } },
+        "stain-separation": { type: "stain-separation", params: { use_channel0: "rgb" } },
+        "threshold": { type: "threshold", params: { use_channel0: "r" } },
+        "adaptive_threshold": { type: "adaptive_threshold", params: { use_channel0: "r" } },
+        "heatmap": { type: "heatmap", params: { use_channel0: "r" } },
+        "colormap": { type: "colormap", params: {} },
+        "gridheatmap": { type: "gridheatmap", params: {} },
+        "patternmap": { type: "patternmap", params: { use_channel0: "r" } },
+        "iconmap": { type: "iconmap", params: { use_channel0: "r" } },
+        "bipolar-heatmap": { type: "bipolar-heatmap", params: {} },
+        "edge": { type: "edge", params: { use_channel0: "r" } },
+        "single_channel": { type: "single_channel", params: { use_channel0: "r", use_channel_base0: 0 } },
+        "grid": { type: "grid", params: { use_channel0: "rgba" } },
+        "texture": { type: "texture", params: { use_channel0: "rgba" } },
+        "fisheye-lens": { type: "fisheye-lens", params: { use_channel0: "rgba" } }
+    };
 
-/**
- * Update the graph editor status message.
- *
- * @param {string} message - Status message.
- * @param {"info"|"ok"|"error"} [kind="info"] - Status kind.
- * @returns {void}
- */
-function setNodeGraphEditorStatus(message, kind = "info") {
-    const status = document.getElementById("module-graph-editor-status");
+    const ORIGINAL_SEED_TEXTURE = {
+        "texture": { layerId: ORIGINAL_LAYER_ID, controlName: "texture" }
+    };
 
-    if (!status) {
-        return;
-    }
-
-    status.className = "module-graph-editor-status";
-
-    if (kind === "ok") {
-        status.classList.add("module-graph-editor-status--ok");
-    } else if (kind === "error") {
-        status.classList.add("module-graph-editor-status--error");
-    }
-
-    status.textContent = message;
-}
-
-function updateDraftGraphDiagnostics(text) {
-    pendingGraphText = text;
-    const result = analyzeGraphText(text);
-    modularConfigAnalysis = result.analysis;
-    modularConfigDiagnostics = result.diagnostics;
-
-    renderGraphDiagnosticsIntoPanel();
-}
-
-function commitModularGraphFromText(text) {
-    const shaderConfig = shaderLayerConfig[MODULAR_SHADER_LAYER_ID];
-    pendingGraphText = text;
-
-    const result = analyzeGraphText(text);
-    modularConfigAnalysis = result.analysis;
-    modularConfigDiagnostics = result.diagnostics;
-
-    if (modularConfigDiagnostics.some((diagnostic) => diagnostic.severity === "error")) {
-        renderShaderConfigPanel();
-        return;
-    }
-
-    shaderConfig.graph = result.graph;
-    shaderConfig.cache = {};
-
-    pendingGraphText = null;
-    modularConfigDiagnostics = [];
-    modularConfigAnalysis = null;
-
-    applyShaderLayerGuiConfig();
-    renderShaderConfigPanel();
-    syncModuleGraphEditorFromConfig("commit-modular-graph-json");
-}
-
-function analyzeGraphText(text) {
-    let graphConfig;
-
-    try {
-        graphConfig = JSON.parse(text);
-    } catch (error) {
-        const diagnostics = [];
-
-        diagnostics.push({
-            severity: "error",
-            code: "invalid-json",
-            message: error && error.message ? error.message : String(error),
-        });
+    /**
+     * Turn a registered template into a preset: metadata (or slide defaults) plus a fresh graph copy.
+     *
+     * @param {string} key - Template key.
+     * @param {object} graph - Template graph config; a fresh copy from the registry.
+     * @returns {object} Preset.
+     */
+    function toPreset(key, graph) {
+        const meta = PRESET_META[key] || {};
 
         return {
-            graph: null,
-            analysis: null,
-            diagnostics: diagnostics,
+            id: key,
+            label: meta.title || key,
+            title: meta.title || key,
+            blurb: meta.blurb || describeGraph(graph),
+            description: describeGraph(graph),
+            sources: meta.sources || [SLIDE],
+            tiledImages: meta.tiledImages || [0],
+            view: meta.view || null,
+            note: meta.note || "",
+            seedTexture: meta.seedTexture || null,
+            original: ORIGINAL_LAYERS[key] || null,
+            originalSeedTexture: ORIGINAL_SEED_TEXTURE[key] || null,
+            graph: graph
         };
     }
 
-    return analyzeGraphConfig(graphConfig);
-}
+    function describeGraph(graph) {
+        const nodes = Object.values((graph && graph.nodes) || {});
+        const names = nodes.map((node) => {
+            const NodeClass = NODE_CLASSES.get(node.type);
+            return NodeClass ? NodeClass.displayName() : String(node.type);
+        });
 
-function analyzeGraphConfig(graphConfig) {
-    const analysis = OpenSeadragon.FlexRenderer.ShaderNodeGraph.analyzeConfig(graphConfig);
+        return `Graph template with nodes: ${names.join(", ")}. Output: ${graph && graph.output}.`;
+    }
 
-    return {
-        graph: graphConfig,
-        analysis: analysis.result,
-        diagnostics: analysis.diagnostics,
+    function getShaderPresets() {
+        return GRAPH_TEMPLATES.availableKeys().map((key) => toPreset(key, GRAPH_TEMPLATES.get(key)));
+    }
+
+    function getShaderPreset(id) {
+        const graph = GRAPH_TEMPLATES.get(id);
+        return graph ? toPreset(id, graph) : undefined;
+    }
+
+    function getDefaultShaderPreset() {
+        return getShaderPreset(DEFAULT_PRESET_ID) || getShaderPresets()[0];
+    }
+
+    // ------------------------------------------------------------------- state
+
+    const state = {
+        preset: null,       // selected preset (template key + metadata)
+        graph: null,        // live modular graph: the preset's, or the last one applied from the editor
+        edited: false,      // whether the live graph came from the editor
+        diagnostics: null   // DiagnosticBag shown under the modular viewer
     };
-}
 
-function getLiveFlexRenderer() {
-    if (!viewer || !viewer.drawer) {
-        return null;
+    /**
+     * One viewer column. `buildConfig` returns the exact config for the drawer, or null when
+     * the pane has nothing to show for the current preset.
+     */
+    function createPane(id, buildConfig, seedTextureOf, emptyMessage) {
+        return {
+            id: id,
+            buildConfig: buildConfig,
+            seedTextureOf: seedTextureOf,
+            emptyMessage: emptyMessage,
+            viewer: null,
+            interactionBridgeCleanup: null,
+            interactionContextMenuGuard: null,
+            dom: {}
+        };
     }
 
-    return viewer.drawer.renderer || viewer.drawer.flexRenderer || null;
-}
+    const originalPane = createPane(
+        "original",
+        () => buildOriginalLayerConfig(),
+        (preset) => preset.originalSeedTexture,
+        () => `No original ShaderLayer to compare with: the "${state.preset.id}" template has no single built-in layer equivalent.`
+    );
 
-function getLiveModularShaderLayer() {
-    const renderer = getLiveFlexRenderer();
+    const modularPane = createPane(
+        "modular",
+        () => buildLayerConfig(),
+        (preset) => preset.seedTexture,
+        () => "The modular layer has no graph to show."
+    );
 
-    if (!renderer || typeof renderer.getShaderLayer !== "function") {
-        return null;
-    }
+    const panes = [originalPane, modularPane];
 
-    return renderer.getShaderLayer(MODULAR_SHADER_LAYER_ID) || null;
-}
+    let slideInfo = null;
+    let nodeGraphEditor = null;
+    let annotationTextureUrl = null;
+    const presetInputs = new Map();
 
-function makeDraftModuleGraphOwner() {
-    const liveLayer = getLiveModularShaderLayer();
+    const dom = {};
 
-    if (liveLayer) {
-        return liveLayer;
-    }
-
-    return {
-        id: MODULAR_SHADER_LAYER_ID,
-        uid: MODULAR_SHADER_LAYER_ID,
-        constructor: {
-            type: () => "modular"
+    function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) {
+            node.className = className;
         }
+        if (text !== undefined) {
+            node.textContent = text;
+        }
+        return node;
+    }
+
+    function cloneJson(value) {
+        return JSON.parse(JSON.stringify(value));
+    }
+
+    function escapeHtml(value) {
+        return String(value === undefined || value === null ? "" : value)
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#039;");
+    }
+
+    // ----------------------------------------------------------------- config
+
+    /**
+     * The exact config handed to the drawer, and shown in the config JSON panel.
+     *
+     * `cache: {}` drops control values stored for the previous graph, so control defaults
+     * edited in the node graph editor take effect when applied.
+     */
+    function buildLayerConfig() {
+        return {
+            [LAYER_ID]: {
+                name: state.preset.title,
+                type: "modular",
+                tiledImages: state.preset.tiledImages.slice(),
+                graph: cloneJson(state.graph),
+                cache: {}
+            }
+        };
+    }
+
+    /**
+     * The original ShaderLayer config for the selected preset, or null when there is none
+     * (or its layer type is not registered).
+     */
+    function buildOriginalLayerConfig() {
+        const original = state.preset && state.preset.original;
+
+        if (!original || !$.FlexRenderer.ShaderLayerRegistry.get(original.type)) {
+            return null;
+        }
+
+        return {
+            [ORIGINAL_LAYER_ID]: {
+                name: `${state.preset.title} (${original.type})`,
+                type: original.type,
+                tiledImages: state.preset.tiledImages.slice(),
+                params: cloneJson(original.params || {})
+            }
+        };
+    }
+
+    function applyConfig(pane) {
+        if (!pane.viewer || !pane.viewer.drawer) {
+            return;
+        }
+
+        const config = pane.buildConfig();
+        pane.viewer.drawer.overrideConfigureAll(cloneJson(config), Object.keys(config));
+        refreshConfigJson(pane);
+    }
+
+    function analyzeGraphConfig(graphConfig) {
+        const analysis = $.FlexRenderer.ShaderNodeGraph.analyzeConfig(graphConfig);
+
+        return {
+            graph: graphConfig,
+            analysis: analysis.result,
+            diagnostics: analysis.diagnostics
+        };
+    }
+
+    // ------------------------------------------------------------------ viewer
+
+    function resolveSources(entries) {
+        return entries.map((entry) => {
+            const spec = (entry && entry.crisp) ? entry : { tileSource: entry, crisp: false };
+
+            if (spec.tileSource === SLIDE) {
+                return { tileSource: slideInfo.tileSource, crisp: spec.crisp };
+            }
+
+            // Synthetic sources adopt the real slide's dimensions when there is one, so
+            // overlays stay registered with it.
+            const tileSource = slideInfo.geometry ?
+                $.extend({}, spec.tileSource, slideInfo.geometry) :
+                spec.tileSource;
+
+            return { tileSource: tileSource, crisp: spec.crisp };
+        });
+    }
+
+    function fitPresetView(viewer, preset) {
+        if (!preset.view) {
+            return;
+        }
+
+        // Viewport coordinates are in image-width units; clamp the square framings to the
+        // actual image height so they cannot land mostly outside a non-square slide.
+        const imageAspect = slideInfo.geometry ?
+            slideInfo.geometry.height / slideInfo.geometry.width :
+            1;
+        const size = Math.min(preset.view.size, 1, imageAspect);
+        const x = Math.min(Math.max(preset.view.x, 0), Math.max(0, 1 - size));
+        const y = Math.min(Math.max(preset.view.y, 0), Math.max(0, imageAspect - size));
+
+        viewer.viewport.fitBounds(new $.Rect(x, y, size, size), true);  // eslint-disable-line new-cap
+    }
+
+    function interactionButtons(event) {
+        if (typeof event.buttons === "number") {
+            return event.buttons;
+        }
+        return event.button === 0 ? 1 : event.button === 1 ? 4 : event.button === 2 ? 2 : 0;
+    }
+
+    function interactionButton(event) {
+        return event.button === 0 ? 1 : event.button === 1 ? 4 : event.button === 2 ? 2 : 0;
+    }
+
+    // The drawer normally installs this bridge itself. Like the gallery, the demo also
+    // listens at the viewport boundary because OpenSeadragon can consume canvas pointer
+    // events before the drawer target sees them.
+    function installInteractionBridge(pane, viewer) {
+        const drawer = viewer.drawer;
+        if (!drawer || typeof drawer.setInteractionState !== "function") {
+            return;
+        }
+
+        let dragging = false;
+        const point = (event) => typeof drawer.clientPointToFramebufferPx === "function" ?
+            drawer.clientPointToFramebufferPx(event) :
+            { x: 0, y: 0 };
+        const setState = (interaction, reason) => drawer.setInteractionState(interaction, {
+            notify: false,
+            reason: reason
+        });
+        const events = [];
+        const add = (type, handler) => {
+            pane.dom.viewport.addEventListener(type, handler, true);
+            events.push([type, handler]);
+        };
+
+        add("pointerenter", (event) => setState({
+            enabled: true, pointerInside: true, pointerPositionPx: point(event),
+            activeButtons: interactionButtons(event)
+        }, "demo-pointerenter"));
+
+        add("pointermove", (event) => {
+            const p = point(event);
+            const interaction = {
+                enabled: true, pointerInside: true, pointerPositionPx: p,
+                activeButtons: interactionButtons(event)
+            };
+            if (dragging) {
+                interaction.dragCurrentPositionPx = p;
+            }
+            setState(interaction, "demo-pointermove");
+        });
+
+        add("pointerdown", (event) => {
+            const p = point(event);
+            const buttons = interactionButtons(event);
+            dragging = true;
+            setState({
+                enabled: true, pointerInside: true, pointerPositionPx: p,
+                activeButtons: buttons, dragActive: true,
+                dragStartPositionPx: p, dragCurrentPositionPx: p, dragButtons: buttons
+            }, "demo-pointerdown");
+        });
+
+        add("pointerup", (event) => {
+            const p = point(event);
+            const previous = typeof drawer.getInteractionState === "function" ?
+                drawer.getInteractionState() : {};
+            const completed = dragging || previous.dragActive;
+            dragging = false;
+            setState({
+                enabled: true, pointerInside: true, pointerPositionPx: p,
+                activeButtons: interactionButtons(event), dragActive: false,
+                dragCurrentPositionPx: p, dragEndPositionPx: p,
+                dragSerial: completed ? (previous.dragSerial || 0) + 1 : previous.dragSerial
+            }, "demo-pointerup");
+        });
+
+        const leave = () => {
+            dragging = false;
+            setState({ pointerInside: false, activeButtons: 0, dragActive: false }, "demo-pointerleave");
+        };
+        add("pointerleave", leave);
+        add("pointercancel", leave);
+
+        add("click", (event) => {
+            const previous = typeof drawer.getInteractionState === "function" ?
+                drawer.getInteractionState() : {};
+            const p = point(event);
+            setState({
+                enabled: true, pointerInside: true, pointerPositionPx: p,
+                lastClickPositionPx: p, lastClickButtons: interactionButton(event),
+                clickSerial: (previous.clickSerial || 0) + 1
+            }, "demo-click");
+        });
+
+        pane.interactionBridgeCleanup = () => {
+            events.forEach(([type, handler]) => pane.dom.viewport.removeEventListener(type, handler, true));
+        };
+    }
+
+    function mountControls(pane, shaderLayer, shaderConfig) {
+        if (!shaderLayer || typeof shaderLayer.htmlControls !== "function") {
+            return;
+        }
+
+        const block = el("div", "shader-block");
+        block.appendChild(el("h4", null, shaderConfig.name || shaderConfig.type || "layer"));
+        if (shaderLayer.error) {
+            block.appendChild(el("div", "note", String(shaderLayer.error)));
+        }
+        const body = el("div");
+        body.innerHTML = shaderLayer.htmlControls();
+        block.appendChild(body);
+        pane.dom.controls.appendChild(block);
+    }
+
+    function teardownViewer(pane, message) {
+        if (pane.viewer) {
+            try {
+                pane.viewer.destroy();
+            } catch (e) {
+                console.warn(`modular demo: ${pane.id} viewer teardown failed`, e);
+            }
+        }
+
+        pane.viewer = null;
+        if (pane.interactionBridgeCleanup) {
+            pane.interactionBridgeCleanup();
+            pane.interactionBridgeCleanup = null;
+        }
+        if (pane.interactionContextMenuGuard) {
+            pane.dom.viewport.removeEventListener("contextmenu", pane.interactionContextMenuGuard, true);
+            pane.interactionContextMenuGuard = null;
+        }
+        pane.dom.controls.innerHTML = "";
+        pane.dom.viewport.innerHTML = "";
+        pane.dom.viewport.appendChild(el("div", "placeholder", message || "building…"));
+    }
+
+    // ------------------------------------------------------------- linked views
+
+    let syncingViewports = false;
+
+    /**
+     * Mirror one viewer's zoom and centre onto the other pane's viewer.
+     *
+     * Both viewers open the same sources, so viewport coordinates correspond. Applying an
+     * identical view raises no further change, so the two converge instead of ping-ponging.
+     */
+    function linkViewport(pane) {
+        const viewer = pane.viewer;
+
+        viewer.addHandler("viewport-change", () => {
+            const other = pane === originalPane ? modularPane : originalPane;
+
+            if (syncingViewports || !other.viewer || !other.viewer.viewport || other.viewer === viewer) {
+                return;
+            }
+
+            syncingViewports = true;
+            try {
+                other.viewer.viewport.zoomTo(viewer.viewport.getZoom(), null, true);
+                other.viewer.viewport.panTo(viewer.viewport.getCenter(), true);
+            } finally {
+                syncingViewports = false;
+            }
+        });
+    }
+
+    /**
+     * Build one pane's viewer for the selected preset: its sources, framing and live config.
+     *
+     * Interaction forwarding is always on, since either side may contain an interactive layer
+     * or node (the fisheye lens); viewerInputCaptureMode "none" keeps normal pan and zoom.
+     */
+    function buildViewer(pane) {
+        const preset = state.preset;
+        const config = pane.buildConfig();
+
+        if (!config) {
+            teardownViewer(pane, pane.emptyMessage());
+            refreshConfigJson(pane);
+            return;
+        }
+
+        teardownViewer(pane);
+
+        const sources = resolveSources(preset.sources);
+
+        pane.dom.viewport.innerHTML = "";
+
+        const viewer = pane.viewer = OpenSeadragon({  // eslint-disable-line new-cap
+            element: pane.dom.viewport,
+            prefixUrl: "../../openseadragon/images/",
+            drawer: "flex-renderer",
+            drawerOptions: {
+                "flex-renderer": {
+                    debug: false,
+                    webGLPreferredVersion: "2.0",
+                    sharedContextKey: SHARED_CONTEXT_KEY,
+                    interaction: {
+                        enabled: true,
+                        preventContextMenu: true,
+                        viewerInputCaptureMode: "none"
+                    },
+                    htmlHandler: (shaderLayer, shaderConfig) => mountControls(pane, shaderLayer, shaderConfig),
+                    htmlReset: () => {
+                        pane.dom.controls.innerHTML = "";
+                    }
+                }
+            },
+            crossOriginPolicy: "Anonymous",
+            ajaxWithCredentials: false,
+            showNavigator: false,
+            showNavigationControl: false,
+            blendTime: 0,
+            minZoomImageRatio: 0.4,
+            maxZoomPixelRatio: 12,
+            smoothTileEdgesMinZoom: 1.1,
+            visibilityRatio: 0.8
+        });
+
+        sources.forEach((source, index) => {
+            viewer.addTiledImage({
+                tileSource: source.tileSource,
+                success: (event) => {
+                    if (source.crisp && event.item) {
+                        // Class maps must not be interpolated between classes.
+                        viewer.drawer.setTiledImageSmoothingEnabled(event.item, false);
+                    }
+                    // Frame once, off the first image: home bounds exist only after it opens.
+                    if (index === 0) {
+                        fitPresetView(viewer, preset);
+                    }
+                }
+            });
+        });
+
+        // Browser-level fallback, even if a viewer stops propagation before the drawer's
+        // own contextmenu listener sees the event.
+        const contextMenuGuard = (event) => event.preventDefault();
+        pane.interactionContextMenuGuard = contextMenuGuard;
+        pane.dom.viewport.addEventListener("contextmenu", contextMenuGuard, true);
+        installInteractionBridge(pane, viewer);
+        linkViewport(pane);
+
+        applyConfig(pane);
+
+        const seed = pane.seedTextureOf(preset);
+        if (seed) {
+            seedTextureControl(pane, seed);
+        }
+    }
+
+    /**
+     * Push a generated image into the atlas the texture node samples.
+     *
+     * The atlas starts empty and is normally filled by the control's own file input; the
+     * layer exists only once the second pass has been built, hence the retry.
+     */
+    function seedTextureControl(pane, spec, attempt = 0) {
+        const viewer = pane.viewer;
+        if (!viewer || attempt > 60) {
+            return;
+        }
+
+        const renderer = viewer.drawer && viewer.drawer.renderer;
+        const layer = renderer && typeof renderer.getShaderLayer === "function" ?
+            renderer.getShaderLayer(spec.layerId) :
+            null;
+        const control = layer && layer[spec.controlName];
+
+        if (!control || !control.atlas) {
+            requestAnimationFrame(() => seedTextureControl(pane, spec, attempt + 1));
+            return;
+        }
+
+        if (control.raw >= 0) {
+            return;
+        }
+
+        if (!annotationTextureUrl) {
+            annotationTextureUrl = makeAnnotationTexture();
+        }
+
+        const image = new Image();
+        image.onload = () => {
+            if (pane.viewer !== viewer) {
+                return;   // the preset changed while the image was loading
+            }
+            try {
+                const textureId = control.atlas.addImage(image, {
+                    width: image.naturalWidth,
+                    height: image.naturalHeight
+                });
+                control.atlas._commitUploads();
+                control.set(textureId);
+                if (control.owner && typeof control.owner.invalidate === "function") {
+                    control.owner.invalidate();
+                }
+                viewer.forceRedraw();
+            } catch (e) {
+                console.warn("modular demo: could not seed the texture atlas; use the upload control instead", e);
+            }
+        };
+        image.src = annotationTextureUrl;
+    }
+
+    // -------------------------------------------------------------------- card
+
+    function renderGraphDiagnostics(diagnostics) {
+        if (!diagnostics || !diagnostics.size) {
+            return { level: null, html: "" };
+        }
+
+        let level = "info";
+        if (diagnostics.hasWarnings) {
+            level = "warning";
+        }
+        if (diagnostics.hasErrors) {
+            level = "error";
+        }
+
+        const rows = diagnostics.items.map((diagnostic) => `
+            <li><code>${escapeHtml(diagnostic.code || "diagnostic")}</code> — ${escapeHtml(diagnostic.message || "Graph diagnostic.")}</li>
+        `).join("");
+
+        return {
+            level: level,
+            html: `<div class="diagnostics__title">Graph configuration diagnostics</div><ul>${rows}</ul>`
+        };
+    }
+
+    function refreshConfigJson(pane) {
+        if (!pane.dom.config.classList.contains("open") || !state.preset) {
+            return;
+        }
+
+        const config = pane.buildConfig();
+        pane.dom.config.textContent = config ?
+            JSON.stringify(config, null, 2) :
+            pane.emptyMessage();
+    }
+
+    function renderCards() {
+        const preset = state.preset;
+
+        // Shared preset banner.
+        dom.presetTitle.textContent = state.edited ? `${preset.title} — edited` : preset.title;
+        dom.presetBlurb.textContent = state.edited ?
+            `${preset.blurb} The modular viewer shows the graph applied from the node graph editor; click the preset again to restore it.` :
+            preset.blurb;
+        dom.presetNote.textContent = preset.note;
+
+        // Original ShaderLayer card.
+        const original = buildOriginalLayerConfig();
+        originalPane.dom.types.textContent = "";
+        if (original) {
+            originalPane.dom.types.appendChild(el("code", null, original[ORIGINAL_LAYER_ID].type));
+        }
+
+        // Modular ShaderLayer card.
+        modularPane.dom.title.textContent = state.edited ? "Modular ShaderLayer — edited" : "Modular ShaderLayer";
+
+        const nodeTypes = [...new Set(Object.values((state.graph && state.graph.nodes) || {}).map((node) => node.type))];
+        modularPane.dom.types.textContent = "";
+        ["modular", ...nodeTypes].forEach((type) => modularPane.dom.types.appendChild(el("code", null, type)));
+
+        const diagnostics = renderGraphDiagnostics(state.diagnostics);
+        modularPane.dom.diagnostics.className = diagnostics.level ? `diagnostics diagnostics--${diagnostics.level}` : "diagnostics";
+        modularPane.dom.diagnostics.innerHTML = diagnostics.html;
+
+        panes.forEach(refreshConfigJson);
+        refreshPresetPicker();
+    }
+
+    // ---------------------------------------------------------- preset picker
+
+    function mountPresetPicker() {
+        dom.presetList.textContent = "";
+        presetInputs.clear();
+
+        for (const preset of getShaderPresets()) {
+            const label = el("label");
+            label.title = preset.description;
+
+            const input = document.createElement("input");
+            input.type = "radio";
+            input.name = "preset";
+            input.value = preset.id;
+            // `click`, not `change`: clicking the active preset again restores its template.
+            input.addEventListener("click", () => selectPreset(preset.id));
+
+            label.appendChild(input);
+            label.appendChild(document.createTextNode(preset.label));
+            dom.presetList.appendChild(label);
+            presetInputs.set(preset.id, input);
+        }
+
+        document.querySelector("#preset-pill b").textContent =
+            `${presetInputs.size} templates / ${NODE_CLASSES.availableTypes().length} node types`;
+    }
+
+    function refreshPresetPicker() {
+        presetInputs.forEach((input, id) => {
+            const active = !!state.preset && id === state.preset.id;
+            input.checked = active;
+            input.parentElement.classList.toggle("active", active);
+            input.parentElement.classList.toggle("edited", active && state.edited);
+        });
+
+        dom.summary.textContent = state.preset ?
+            `${state.preset.title}${state.edited ? " (edited in the node graph editor)" : ""}` :
+            "—";
+    }
+
+    /**
+     * Show one preset in both viewers: the original ShaderLayer and the template graph (a
+     * fresh registry copy), with the preset's data and framing; the node graph editor loads
+     * the same graph as its draft and reset baseline.
+     *
+     * A template that fails analysis changes nothing; its diagnostics are shown instead.
+     *
+     * @param {string} presetId - Template key.
+     */
+    function selectPreset(presetId) {
+        const preset = getShaderPreset(presetId);
+        if (!preset) {
+            return;
+        }
+
+        const result = analyzeGraphConfig(preset.graph);
+        $.FlexRenderer.logDiagnostics(result.diagnostics);
+
+        if (result.diagnostics.hasErrors) {
+            state.diagnostics = result.diagnostics;
+            if (state.preset) {
+                renderCards();   // keeps the previous selection checked
+            }
+            return;
+        }
+
+        state.preset = preset;
+        state.graph = preset.graph;
+        state.edited = false;
+        state.diagnostics = result.diagnostics;
+
+        panes.forEach(buildViewer);
+        renderCards();
+        syncEditorFromLiveGraph("select-preset");
+    }
+
+    // ------------------------------------------------------- node graph editor
+
+    function setEditorStatus(message, kind = "info") {
+        dom.editorStatus.className = "editor-status" + (kind === "ok" || kind === "error" ? ` editor-status--${kind}` : "");
+        dom.editorStatus.textContent = message;
+    }
+
+    function mountEditor() {
+        try {
+            nodeGraphEditor = new $.FlexRenderer.ShaderNodeGraphEditor(dom.editorContainer, {
+                height: EDITOR_HEIGHT,
+                onDraftChange: () => {
+                    setEditorStatus("Draft changed. Apply it to update the modular viewer.", "info");
+                },
+                onDiagnosticsChange: (event) => {
+                    const diagnostics = (event.diagnostics && event.diagnostics.items) || [];
+                    const errorCount = diagnostics.filter((d) => d.severity === "error").length;
+                    if (errorCount) {
+                        setEditorStatus(`${errorCount} graph error(s) in the draft. Fix them before applying.`, "error");
+                    }
+                },
+                onApplyFailed: (result) => {
+                    const diagnostics = (result.diagnostics && result.diagnostics.items) || [];
+                    const errorCount = diagnostics.filter((d) => d.severity === "error").length;
+                    setEditorStatus(`Apply failed with ${errorCount} error(s); the modular viewer keeps the live graph.`, "error");
+                }
+            });
+        } catch (e) {
+            nodeGraphEditor = null;
+            console.error("modular demo: node graph editor unavailable", e);
+            setEditorStatus(`Node graph editor unavailable: ${e && e.message ? e.message : e}`, "error");
+            return;
+        }
+
+        dom.editorApply.addEventListener("click", applyEditorDraft);
+        dom.editorReset.addEventListener("click", resetEditorDraft);
+        window.addEventListener("resize", () => nodeGraphEditor && nodeGraphEditor.resize());
+
+        setEditorStatus("Node graph editor ready.", "ok");
+    }
+
+    /**
+     * Load the live graph into the editor as both draft and reset/apply baseline.
+     *
+     * @param {string} reason - Reason passed to the editor's draft-change event.
+     */
+    function syncEditorFromLiveGraph(reason) {
+        if (!nodeGraphEditor || !state.graph) {
+            return;
+        }
+
+        nodeGraphEditor.setDraftGraphConfig(cloneJson(state.graph), {
+            updateSource: true,
+            reason: reason
+        });
+        nodeGraphEditor.resize();
+
+        // setDraftGraphConfig raises draft-change, whose handler reports an unapplied draft;
+        // this draft *is* the live graph.
+        setEditorStatus("Editor loaded the live graph.", "ok");
+    }
+
+    /**
+     * Apply a valid editor draft to the modular viewer; the preset's template and the
+     * original viewer are never touched.
+     */
+    function applyEditorDraft() {
+        if (!nodeGraphEditor) {
+            return;
+        }
+
+        const result = nodeGraphEditor.apply();
+
+        if (!result.ok) {
+            return;   // onApplyFailed reports it; the modular viewer keeps the live graph
+        }
+
+        state.graph = cloneJson(result.graphConfig);
+        state.edited = true;
+        state.diagnostics = result.diagnostics;
+
+        applyConfig(modularPane);
+        renderCards();
+        setEditorStatus("Draft applied to the modular viewer.", "ok");
+    }
+
+    function resetEditorDraft() {
+        syncEditorFromLiveGraph("reset-editor-draft");
+        setEditorStatus("Draft reset to the live graph.", "ok");
+    }
+
+    // ----------------------------------------------------------------- page setup
+
+    const NOUISLIDER_JS = "https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.8.1/nouislider.min.js";
+    const NOUISLIDER_CSS = "https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.8.1/nouislider.css";
+
+    /**
+     * Pull in noUiSlider, which the `advanced_slider` control needs.
+     *
+     * Not a <script> tag in the head: a CDN that hangs would then hold up the whole page
+     * instead of costing one control type. Resolves either way.
+     */
+    function loadNoUiSlider() {
+        return new Promise((resolve) => {
+            if (window.noUiSlider) {
+                resolve(true);
+                return;
+            }
+
+            let settled = false;
+            const finish = (ok) => {
+                if (!settled) {
+                    settled = true;
+                    resolve(ok && !!window.noUiSlider);
+                }
+            };
+
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = NOUISLIDER_CSS;
+            document.head.appendChild(link);
+
+            const script = document.createElement("script");
+            script.src = NOUISLIDER_JS;
+            script.onload = () => finish(true);
+            script.onerror = () => finish(false);
+            document.head.appendChild(script);
+
+            setTimeout(() => finish(false), 6000);
+        });
+    }
+
+    function bindPaneDom(pane) {
+        const byId = (suffix) => document.getElementById(`${pane.id}-${suffix}`);
+
+        pane.dom.title = document.getElementById(`${pane.id}-title`);
+        pane.dom.types = byId("types");
+        pane.dom.viewport = byId("viewport");
+        pane.dom.controls = byId("controls");
+        pane.dom.config = byId("config");
+        pane.dom.diagnostics = byId("diagnostics");
+
+        byId("toggle-controls").addEventListener("click", () => {
+            pane.dom.controls.classList.toggle("open");
+        });
+
+        byId("toggle-config").addEventListener("click", () => {
+            pane.dom.config.classList.toggle("open");
+            refreshConfigJson(pane);
+        });
+    }
+
+    function bindDom() {
+        dom.presetList = document.getElementById("preset-list");
+        dom.summary = document.getElementById("selection-summary");
+        dom.presetTitle = document.getElementById("preset-title");
+        dom.presetBlurb = document.getElementById("preset-blurb");
+        dom.presetNote = document.getElementById("preset-note");
+        dom.editorContainer = document.getElementById("editor-container");
+        dom.editorStatus = document.getElementById("editor-status");
+        dom.editorApply = document.getElementById("editor-apply");
+        dom.editorReset = document.getElementById("editor-reset");
+
+        panes.forEach(bindPaneDom);
+    }
+
+    async function main() {
+        bindDom();
+
+        const [slide, sliders] = await Promise.all([
+            SP.resolveSlideSource(),
+            loadNoUiSlider()
+        ]);
+        slideInfo = slide;
+
+        const sliderPill = document.getElementById("slider-pill");
+        if (!sliders) {
+            sliderPill.hidden = false;
+            sliderPill.classList.add("synthetic");
+            sliderPill.innerHTML = "break sliders: <b>noUiSlider unavailable</b>";
+        }
+
+        const slidePill = document.getElementById("slide-pill");
+        slidePill.classList.add(slideInfo.real ? "real" : "synthetic");
+        slidePill.innerHTML = `slide: <b>${escapeHtml(slideInfo.label)}</b>`;
+
+        mountPresetPicker();
+        mountEditor();
+
+        const preset = getDefaultShaderPreset();
+        if (preset) {
+            selectPreset(preset.id);
+        }
+    }
+
+    /**
+     * Debug helpers for manual verification from the browser console.
+     */
+    window.modularShaderLayerDemo = {
+        get originalViewer() {
+            return originalPane.viewer;
+        },
+        get modularViewer() {
+            return modularPane.viewer;
+        },
+        get preset() {
+            return state.preset;
+        },
+        get liveGraph() {
+            return state.graph ? cloneJson(state.graph) : null;
+        },
+        get shaderPresets() {
+            return getShaderPresets();
+        },
+        selectPreset,
+        buildLayerConfig,
+        buildOriginalLayerConfig,
+        analyzeGraphConfig,
+        applyEditorDraft,
+        resetEditorDraft,
+        getNodeGraphEditor: () => nodeGraphEditor,
+        cloneJson
     };
-}
 
-/**
- * @param {DiagnosticBag | undefined} diagnostics
- * @returns {string}
- */
-function renderGraphDiagnostics(diagnostics) {
-    if (diagnostics === undefined || diagnostics.size === 0) {
-        return "";
-    }
+    main().catch((e) => {
+        console.error("modular demo: setup failed", e);
+        setEditorStatus(`Setup failed: ${e && e.message ? e.message : e}`, "error");
+    });
 
-    console.log(diagnostics);
-
-    const rows = diagnostics.items.map((diagnostic) => `
-        <li class="shader-config-diagnostics__item">
-            <span class="shader-config-diagnostics__code">${escapeHtml(diagnostic.code || "diagnostic")}</span> - ${escapeHtml(diagnostic.message || "Graph diagnostic.")}
-        </li>
-    `).join("");
-
-    let level = "info";
-
-    if (diagnostics.hasWarnings) {
-        level = "warning";
-    }
-
-    if (diagnostics.hasErrors) {
-        level = "error";
-    }
-
-    return `
-        <div id="shader-config-diagnostics" class="shader-config-diagnostics-${level}">
-            <div class="shader-config-diagnostics__title">
-                Graph configuration diagnostics
-            </div>
-            <ul class="shader-config-diagnostics__list">
-                ${rows}
-            </ul>
-        </div>
-    `;
-}
-
-function renderDiagnosticPath(diagnostic) {
-    if (!diagnostic || !Array.isArray(diagnostic.path) || !diagnostic.path.length) {
-        return "";
-    }
-
-    return `
-        <span class="shader-config-diagnostics__path">
-            [${escapeHtml(formatDiagnosticPath(diagnostic.path))}]
-        </span>
-    `;
-}
-
-function formatDiagnosticPath(path) {
-    return path.map((part) => {
-        if (typeof part === "number") {
-            return `[${part}]`;
-        }
-
-        return String(part);
-    }).join(".");
-}
-
-function renderGraphDiagnosticsIntoPanel() {
-    const modulePanel = document.querySelector(".shader-config-row__module");
-    if (!modulePanel) {
-        return;
-    }
-
-    const existing = modulePanel.querySelector(".shader-config-diagnostics");
-    if (existing) {
-        existing.remove();
-    }
-
-    const html = renderGraphDiagnostics(modularConfigDiagnostics);
-    if (!html) {
-        return;
-    }
-
-    modulePanel.insertAdjacentHTML("beforeend", html);
-}
-
-function getGraphConfig(shaderLayerConfig) {
-    return shaderLayerConfig.graph;
-}
-
-function applyShaderLayerGuiConfig(options = {}) {
-    return viewer.drawer.configureCustomShaderLayers(shaderLayerConfig, shaderLayerOrder, options);
-}
-
-function setPanelHtml(id, html) {
-    const container = document.getElementById(id);
-
-    if (container) {
-        container.innerHTML = html;
-    }
-}
-
-function cloneJson(value) {
-    return JSON.parse(JSON.stringify(value));
-}
-
-function escapeHtml(value) {
-    return String(value)
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#039;");
-}
-
-/**
- * Debug helpers exposed for manual demo verification from the browser console.
- */
-window.modularShaderLayerDemo = {
-    viewer,
-    shaderLayerConfig,
-    shaderLayerOrder,
-    modularShaderId: MODULAR_SHADER_LAYER_ID,
-    applyShaderLayerGuiConfig,
-    getLiveFlexRenderer,
-    getLiveModularShaderLayer,
-    makeDraftModuleGraphOwner,
-    analyzeGraphText,
-    analyzeGraphConfig,
-    resetDefaultGraph,
-    renderShaderConfigPanel,
-    shaderPresets: MODULAR_SHADER_LAYER_PRESETS,
-    applyShaderLayerPreset,
-    mountModuleGraphEditor,
-    syncModuleGraphEditorFromConfig,
-    applyModuleGraphEditorDraft,
-    resetModuleGraphEditorDraft,
-    getModuleGraphEditor: () => nodeGraphEditor,
-    cloneJson,
-};
-
-applyShaderLayerGuiConfig();
-renderImageSourceIndexPanel();
-renderShaderConfigPanel();
-mountModuleGraphEditor();
-
-viewer.drawer.setInteractionEnabled(true);
+})(OpenSeadragon);

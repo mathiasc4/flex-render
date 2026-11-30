@@ -1,479 +1,530 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Modular Shader Layer Demo</title>
-
-    <script type="text/javascript" src='../../openseadragon/openseadragon.js'></script>
-    <script type="text/javascript" src='/build/openseadragon/flex-renderer.js'></script>
-    <script type="text/javascript" src='../lib/jquery-1.9.1.min.js'></script>
-    <script type="text/javascript" src='../lib/jquery-ui-1.10.2/js/jquery-ui-1.10.2.min.js'></script>
-    <link rel="stylesheet" href="../lib/jquery-ui-1.10.2/css/smoothness/jquery-ui-1.10.2.min.css">
-
-    <script type="module" src="modular-shader-layer-demo.js"></script>
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FlexRenderer — Modular Shader Layer</title>
+    <!--
+        The `advanced_slider` control (used by the colormap, gridheatmap and iconmap presets)
+        is backed by noUiSlider. modular-shader-layer-demo.js fetches it at start-up rather
+        than blocking here on a <script> tag, exactly like the shader gallery.
+    -->
+    <!--
+        flex-renderer ships icon metadata only, never the webfonts. The icon control's
+        default "html-glyphs" set needs nothing, but the Phosphor and Font Awesome sets in
+        its picker stay blank unless the host page loads the fonts.
+    -->
+    <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/regular/style.css">
+    <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/fill/style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
     <style>
-        html,
-        body {
-            min-height: 100%;
+        :root {
+            --bg: #10131a;
+            --panel: #181c26;
+            --panel-2: #1f2431;
+            --line: #2c3242;
+            --divider: #4a5470;
+            --text: #e6e9f0;
+            --muted: #9aa3b5;
+            --accent: #6ea8fe;
+            --warn: #ffb454;
+            --ok: #63d297;
         }
+
+        * { box-sizing: border-box; }
 
         body {
-            min-height: 100vh;
             margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
         }
 
-        .content {
-            max-width: 1280px;
-            min-height: 100vh;
-            margin: 0 auto;
+        header.page {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            padding: 14px 22px;
+            background: rgba(16, 19, 26, 0.94);
+            border-bottom: 1px solid var(--line);
+            backdrop-filter: blur(6px);
+        }
+
+        header.page h1 {
+            margin: 0 0 4px;
+            font-size: 17px;
+            font-weight: 650;
+            letter-spacing: 0.2px;
+        }
+
+        header.page .sub {
+            color: var(--muted);
+            font-size: 12.5px;
+        }
+
+        header.page .bar {
             display: flex;
-            flex-direction: column;
-            box-sizing: border-box;
-        }
-
-        .demo-layout {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) 340px;
-            gap: 20px;
-            align-items: stretch;
-            flex: 0 0 auto;
-            margin-bottom: 12px;
-        }
-
-        .demo-main {
-            min-width: 0;
-            min-height: 0;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .viewer-section {
-            min-width: 0;
-        }
-
-        .viewer-container {
-            aspect-ratio: 4 / 3;
-            border: thin gray solid;
-            position: relative;
-        }
-
-        .viewer-title {
-            margin: 0 0 8px 0;
-        }
-
-        .configuration-panels {
-            display: flex;
-            align-items: stretch;
-            gap: 12px;
-            margin-top: 12px;
-            flex: 0 0 auto;
-        }
-
-        .shader-controls-panel,
-        .image-source-index-panel,
-        .shader-config-panel {
-            margin: 0;
-            padding: 10px;
-            border: thin gray solid;
-            background: #f8f8f8;
-            font-size: 13px;
-            box-sizing: border-box;
-        }
-
-        .shader-controls-panel {
-            min-width: 0;
-            min-height: 0;
-            overflow: auto;
-        }
-
-        .shader-controls-list {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .image-source-index-panel {
-            flex: 0 0 280px;
-            min-height: 0;
-        }
-
-        .shader-config-panel {
-            flex: 1 1 auto;
-            min-width: 0;
-            min-height: 0;
-            overflow: auto;
-        }
-
-        .image-source-index-panel h3,
-        .shader-config-panel h3,
-        .shader-controls-panel h3 {
-            margin: 0 0 8px 0;
-        }
-
-        .image-source-index-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .image-source-index-table th,
-        .image-source-index-table td {
-            border: 1px solid #d1d5db;
-            padding: 5px 6px;
-            vertical-align: top;
-            text-align: left;
-        }
-
-        .image-source-index-table th {
-            background: #eeeeee;
-        }
-
-        .image-source-index-table code {
-            white-space: pre-wrap;
-            word-break: break-word;
-        }
-
-        .shader-config-list {
-            list-style: none;
-            margin: 0;
-            padding: 0;
-        }
-
-        .shader-config-list--children {
-            margin-top: 8px;
-            margin-left: 18px;
-            padding-left: 10px;
-            border-left: 3px solid #d1d5db;
-        }
-
-        .shader-config-item {
-            margin: 0;
-            padding: 0;
-        }
-
-        .shader-config-row {
-            display: grid;
-            grid-template-columns: 24px 24px minmax(0, 1fr);
+            gap: 10px;
             align-items: center;
-            gap: 6px 8px;
-            margin-bottom: 6px;
-            padding: 6px;
-            border: 1px solid #d1d5db;
-            background: #ffffff;
+            flex-wrap: wrap;
+            margin-top: 10px;
         }
 
-        .shader-config-row--group {
-            background: #f3f3f3;
+        .selection {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid var(--line);
         }
 
-        .shader-config-row__name {
-            grid-column: 3;
+        .selection-head {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            color: var(--muted);
+            font-size: 12px;
         }
 
-        .shader-config-row__selectors,
-        .shader-config-row__blend {
-            grid-column: 3 / 4;
+        .selection-head strong { color: var(--text); font-weight: 600; }
+
+        .selection-items {
+            display: flex;
+            gap: 5px 12px;
+            flex-wrap: wrap;
+            margin-top: 8px;
+            max-height: 96px;
+            overflow: auto;
+        }
+
+        .selection-items label {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 7px;
+            border: 1px solid transparent;
+            border-radius: 5px;
+            color: var(--muted);
+            font-size: 11.5px;
+            cursor: pointer;
+        }
+
+        .selection-items label.active {
+            color: var(--text);
+            background: var(--panel-2);
+            border-color: var(--accent);
+        }
+
+        .selection-items label.active.edited {
+            border-style: dashed;
+        }
+
+        .selection-items input { accent-color: var(--accent); }
+
+        .selection-help {
+            margin-top: 5px;
+            color: #6d7688;
+            font-size: 11px;
+        }
+
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 10px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: var(--panel-2);
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .pill b { color: var(--text); font-weight: 600; }
+        .pill.real b { color: var(--ok); }
+        .pill.synthetic b { color: var(--warn); }
+
+        button, select {
+            font: inherit;
+            font-size: 12.5px;
+            color: var(--text);
+            background: var(--panel-2);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 4px 10px;
+            cursor: pointer;
+        }
+
+        button:hover, select:hover { border-color: var(--accent); }
+
+        a { color: var(--accent); }
+
+        main {
+            padding: 18px 22px 60px;
+        }
+
+        /* Preset description, shared by both viewers. */
+        .preset-banner {
+            margin-bottom: 16px;
+            padding: 10px 14px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+        }
+
+        .preset-banner h2 {
+            margin: 0 0 3px;
+            font-size: 15px;
+            font-weight: 650;
+        }
+
+        .preset-banner .blurb {
+            color: var(--muted);
+            font-size: 12.5px;
+        }
+
+        /*
+         * Original ShaderLayer | divider | modular ShaderLayer | node graph editor.
+         * Narrower screens move the editor below the two viewers, then stack everything.
+         */
+        .workspace {
             display: grid;
-            gap: 8px;
-            min-width: 0;
+            grid-template-columns: minmax(300px, 400px) 3px minmax(300px, 400px) minmax(0, 1fr);
+            column-gap: 18px;
+            row-gap: 18px;
+            align-items: start;
         }
 
-        .shader-config-row__selectors {
-            grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+        .divider {
+            align-self: stretch;
+            width: 3px;
+            border-radius: 2px;
+            background: var(--divider);
         }
 
-        .shader-config-row__blend {
-            grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+        @media (max-width: 1640px) {
+            .workspace {
+                grid-template-columns: minmax(0, 1fr) 3px minmax(0, 1fr);
+            }
+
+            #editor-card {
+                grid-column: 1 / -1;
+            }
         }
 
-        .shader-config-row__image,
-        .shader-config-row__type,
-        .shader-config-row__use-mode,
-        .shader-config-row__use-blend {
-            min-width: 0;
+        @media (max-width: 820px) {
+            .workspace {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .divider {
+                width: auto;
+                height: 3px;
+            }
         }
 
-        .shader-config-row__image select,
-        .shader-config-row__type select,
-        .shader-config-row__use-mode select,
-        .shader-config-row__use-blend select {
-            width: 100%;
-            box-sizing: border-box;
-        }
-
-        .shader-config-use-blend-select:disabled {
-            opacity: 0.55;
-            cursor: not-allowed;
-        }
-
-        .shader-config-drag-handle {
-            cursor: move;
-            color: #555;
-            text-align: center;
-        }
-
-        .shader-config-field-label {
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            overflow: hidden;
             display: flex;
             flex-direction: column;
-            gap: 2px;
-            font-size: 11px;
-            color: #666;
-        }
-
-        .shader-config-field-label input,
-        .shader-config-field-label select {
-            font-size: 13px;
-            color: #111;
-        }
-
-        .shader-config-name-input {
-            width: 100%;
-            box-sizing: border-box;
-        }
-
-        .shader-config-field-label {
             min-width: 0;
         }
 
-        .shader-config-field-label input,
-        .shader-config-field-label select {
-            max-width: 100%;
+        .card > h2 {
+            margin: 0;
+            padding: 11px 14px 3px;
+            font-size: 14px;
+            font-weight: 620;
         }
 
-        .shader-config-visible-label {
+        .card .kind {
+            padding: 0 14px 4px;
+            color: var(--muted);
+            font-size: 11.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .card .types {
+            padding: 0 14px 9px;
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+
+        .card .types code {
+            font-size: 11px;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: #263049;
+            color: #b9cdf5;
+        }
+
+        .card .blurb {
+            padding: 0 14px 11px;
+            color: var(--muted);
+            font-size: 12.5px;
+        }
+
+        .viewport {
+            position: relative;
+            aspect-ratio: 4 / 3;
+            background: #0b0e14;
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
+        }
+
+        .viewport .placeholder {
+            position: absolute;
+            inset: 0;
             display: flex;
             align-items: center;
             justify-content: center;
-            white-space: nowrap;
-        }
-
-        .shader-config-type-locked {
-            color: #666;
-            font-family: monospace;
-        }
-
-        .shader-config-help {
-            margin: 8px 0 0 0;
-            color: #666;
+            padding: 0 24px;
+            text-align: center;
+            color: #5b6478;
             font-size: 12px;
         }
 
-        .shader-config-preset-panel {
-            margin: 0 0 8px 0;
-            padding: 8px;
-            border: 1px solid #d1d5db;
-            background: #ffffff;
+        .card footer {
+            padding: 9px 14px 12px;
         }
 
-        .shader-config-preset-select {
-            width: 100%;
-            box-sizing: border-box;
-            font-size: 13px;
+        .card footer .row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
         }
 
-        .shader-config-preset-description {
-            margin: 6px 0 0 0;
-            color: #666;
+        .controls {
+            margin-top: 9px;
+            padding-top: 9px;
+            border-top: 1px dashed var(--line);
+            display: none;
+        }
+
+        .controls.open { display: block; }
+
+        .controls .shader-block {
+            margin-bottom: 10px;
+        }
+
+        .controls .shader-block > h4 {
+            margin: 0 0 5px;
             font-size: 12px;
-            line-height: 1.35;
-        }
-
-        .shader-config-row--modular {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .shader-config-row--modular .shader-config-row__name,
-        .shader-config-row--modular .shader-config-row__selectors,
-        .shader-config-row--modular .shader-config-row__module {
-            grid-column: 1;
-        }
-
-        .shader-config-row--modular .shader-config-row__selectors {
-            grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-        }
-
-        .shader-config-field-label textarea {
-            font-size: 12px;
-            color: #111;
-            max-width: 100%;
-        }
-
-        .shader-config-module-textarea {
-            width: 100%;
-            min-height: 230px;
-            box-sizing: border-box;
-            font-family: monospace;
-            line-height: 1.35;
-            resize: vertical;
-        }
-
-        .shader-config-error {
-            margin-top: 6px;
-            color: #b91c1c;
-            font-size: 12px;
-            white-space: pre-wrap;
-        }
-
-        .shader-config-diagnostics {
-            margin-top: 6px;
-            padding: 6px 8px;
-            border: 1px solid #fecaca;
-            background: #fff1f2;
-            color: #7f1d1d;
-            font-size: 12px;
-        }
-
-        .shader-config-diagnostics__title {
-            margin: 0 0 4px 0;
+            color: var(--muted);
             font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
 
-        .shader-config-diagnostics__list {
-            margin: 0;
-            padding-left: 18px;
+        pre.config {
+            display: none;
+            margin: 9px 0 0;
+            padding: 9px 10px;
+            background: #0d1017;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            font-size: 11px;
+            line-height: 1.45;
+            max-height: 360px;
+            overflow: auto;
+            color: #cbd5e8;
         }
 
-        .shader-config-diagnostics__item {
-            margin: 3px 0;
+        pre.config.open { display: block; }
+
+        .note {
+            margin-top: 8px;
+            font-size: 11.5px;
+            color: var(--warn);
         }
 
-        .shader-config-diagnostics__code {
-            font-family: monospace;
-            color: #991b1b;
+        .note:empty { display: none; }
+
+        .diagnostics {
+            margin-top: 8px;
+            padding: 7px 9px;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            background: #0d1017;
+            font-size: 11.5px;
         }
 
-        .shader-config-diagnostics__path {
-            font-family: monospace;
-            color: #7c2d12;
-        }
+        .diagnostics:empty { display: none; }
+        .diagnostics--error { border-color: #7f1d1d; color: #fecaca; }
+        .diagnostics--warning { border-color: #78350f; color: #fed7aa; }
+        .diagnostics--info { color: var(--muted); }
+        .diagnostics__title { margin: 0 0 4px; font-weight: 600; }
+        .diagnostics ul { margin: 0; padding-left: 18px; }
+        .diagnostics code { color: inherit; font-weight: 600; }
 
-        .module-graph-editor-panel {
-            margin-top: 12px;
-            padding: 10px;
-            border: thin gray solid;
-            background: #f8f8f8;
-            box-sizing: border-box;
-        }
-
-        .module-graph-editor-panel__header {
+        /* Node graph editor card. */
+        .editor-head {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 12px;
-            margin-bottom: 8px;
+            flex-wrap: wrap;
+            padding: 11px 14px 3px;
         }
 
-        .module-graph-editor-panel__header h3 {
+        .editor-head h2 {
             margin: 0;
+            font-size: 14px;
+            font-weight: 620;
         }
 
-        .module-graph-editor-panel__actions {
+        .editor-head .actions {
             display: flex;
             gap: 8px;
             flex-wrap: wrap;
         }
 
-        .module-graph-editor-panel__actions button {
-            font-size: 13px;
-        }
-
-        .module-graph-editor-panel__description {
-            margin: 0 0 8px 0;
-            color: #4b5563;
-            font-size: 12px;
-            line-height: 1.4;
-        }
-
-        .module-graph-editor-status {
-            margin-bottom: 8px;
-            padding: 6px 8px;
-            border: 1px solid #d1d5db;
-            background: #ffffff;
-            color: #374151;
+        .editor-status {
+            margin: 0 14px 10px;
+            padding: 6px 9px;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            background: var(--panel-2);
+            color: var(--muted);
             font-size: 12px;
         }
 
-        .module-graph-editor-status--error {
-            border-color: #fecaca;
-            background: #fff1f2;
-            color: #7f1d1d;
+        .editor-status--ok { border-color: #14532d; color: #bbf7d0; }
+        .editor-status--error { border-color: #7f1d1d; color: #fecaca; }
+
+        .editor-container {
+            height: 640px;
+            min-height: 480px;
+            border-top: 1px solid var(--line);
         }
 
-        .module-graph-editor-status--ok {
-            border-color: #bbf7d0;
-            background: #f0fdf4;
-            color: #14532d;
+        /* FlexRenderer-generated control markup. The renderer owns the markup;
+           the host owns the look (see STYLING.md). */
+        .controls .er-control__row,
+        .controls label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: var(--muted);
+            margin: 3px 0;
+            flex-wrap: wrap;
         }
 
-        .module-graph-editor-container {
-            height: 560px;
-            min-height: 420px;
+        .controls input[type="range"] { flex: 1 1 110px; min-width: 90px; }
+        .controls input[type="number"] { width: 74px; }
+        .controls input, .controls select {
+            background: var(--panel-2);
+            color: var(--text);
+            border: 1px solid var(--line);
+            border-radius: 5px;
+            padding: 2px 5px;
+            font-size: 12px;
         }
-
-        @media (max-width: 1000px) {
-            .demo-layout {
-                grid-template-columns: 1fr;
-            }
-
-            .configuration-panels {
-                flex-direction: column;
-            }
-
-            .image-source-index-panel {
-                flex-basis: auto;
-            }
-
-            .shader-controls-panel {
-                width: auto;
-                max-height: none;
-            }
-        }
+        .controls .er-control__hint { font-size: 11px; color: #6d7688; }
     </style>
 </head>
 <body>
-<div class="content">
-    <h2>Modular Shader Layer Demo</h2>
 
-    <h3 id="title-w" class="viewer-title">Loading...</h3>
+<header class="page">
+    <h1>FlexRenderer — Modular Shader Layer</h1>
+    <div class="sub">
+        Each preset is a registered graph config template, shown twice: on the left the original
+        <code>ShaderLayer</code> it was translated from, on the right the <code>modular</code> layer running
+        the node graph. Edit the graph in the node graph editor and apply it to the modular viewer; presets
+        never change. Both viewers pan and zoom together. Slide and overlay data are synthesized per tile in
+        the browser — see <code>synthetic-pathology-sources.js</code>.
+    </div>
+    <div class="bar">
+        <span class="pill" id="slide-pill">slide: <b>resolving…</b></span>
+        <span class="pill" id="preset-pill">presets: <b>—</b></span>
+        <span class="pill" id="slider-pill" hidden>break sliders: <b>—</b></span>
+        <a href="shader-gallery.html">shader gallery →</a>
+    </div>
+    <div class="selection" aria-label="Visualization selection">
+        <div class="selection-head">
+            <strong>Active visualizations</strong>
+            <span id="selection-summary">—</span>
+        </div>
+        <div id="preset-list" class="selection-items" role="radiogroup"></div>
+        <div class="selection-help">
+            One preset at a time. Clicking the active preset again reloads its original template,
+            discarding edits applied from the node graph editor.
+        </div>
+    </div>
+</header>
 
-    <div class="demo-layout">
-        <main class="demo-main">
-            <section class="viewer-section">
-                <div id="drawer-canvas" class="viewer-container"></div>
-            </section>
+<main>
+    <section class="preset-banner" aria-live="polite">
+        <h2 id="preset-title">Loading…</h2>
+        <div class="blurb" id="preset-blurb"></div>
+        <div class="note" id="preset-note"></div>
+    </section>
 
-            <div class="configuration-panels">
-                <div id="image-source-index-panel" class="image-source-index-panel">
-                    Loading image source index...
+    <div class="workspace">
+        <section class="card" id="original-card">
+            <h2>Original ShaderLayer</h2>
+            <div class="kind">reference implementation</div>
+            <div class="types" id="original-types"></div>
+            <div class="viewport" id="original-viewport">
+                <div class="placeholder">loading…</div>
+            </div>
+            <footer>
+                <div class="row">
+                    <button type="button" id="original-toggle-controls">controls</button>
+                    <button type="button" id="original-toggle-config">config JSON</button>
                 </div>
+                <div class="controls" id="original-controls"></div>
+                <pre class="config" id="original-config"></pre>
+            </footer>
+        </section>
 
-                <div id="shader-config-panel" class="shader-config-panel">
-                    Loading shader layer configuration...
+        <div class="divider" role="separator" aria-orientation="vertical"></div>
+
+        <section class="card" id="modular-card">
+            <h2 id="modular-title">Modular ShaderLayer</h2>
+            <div class="kind">node graph</div>
+            <div class="types" id="modular-types"></div>
+            <div class="viewport" id="modular-viewport">
+                <div class="placeholder">loading…</div>
+            </div>
+            <footer>
+                <div class="row">
+                    <button type="button" id="modular-toggle-controls">controls</button>
+                    <button type="button" id="modular-toggle-config">config JSON</button>
+                </div>
+                <div class="controls" id="modular-controls"></div>
+                <pre class="config" id="modular-config"></pre>
+                <div class="diagnostics" id="modular-diagnostics"></div>
+            </footer>
+        </section>
+
+        <section class="card" id="editor-card">
+            <div class="editor-head">
+                <h2>Node graph editor</h2>
+                <div class="actions">
+                    <button type="button" id="editor-apply">Apply to modular viewer</button>
+                    <button type="button" id="editor-reset">Reset draft</button>
                 </div>
             </div>
-
-            <section class="module-graph-editor-panel">
-                <div class="module-graph-editor-panel__header">
-                    <h3>Module graph editor</h3>
-                    <div class="module-graph-editor-panel__actions">
-                        <button type="button" id="module-graph-editor-apply">Apply graph editor changes</button>
-                        <button type="button" id="module-graph-editor-reset">Reset editor draft</button>
-                    </div>
-                </div>
-                <p class="module-graph-editor-panel__description">
-                    Visual editor for the selected modular ShaderLayer graph. Edit the draft graph here, then apply it to update the live layer. The JSON editor above remains the exact config view.
-                </p>
-                <div id="module-graph-editor-status" class="module-graph-editor-status">
-                    Loading module graph editor...
-                </div>
-                <div id="module-graph-editor-container" class="module-graph-editor-container"></div>
-            </section>
-        </main>
-
-        <aside class="shader-controls-panel">
-            <h3>Shader layer controls</h3>
-            <div id="my-shader-ui-container" class="shader-controls-list"></div>
-        </aside>
+            <div class="blurb">
+                Selecting a preset loads it here, replacing any unapplied draft. Edits stay in the draft until
+                you apply them; the modular viewer's config JSON always shows the live config.
+            </div>
+            <div class="editor-status" id="editor-status">Loading node graph editor…</div>
+            <div class="editor-container" id="editor-container"></div>
+        </section>
     </div>
-</div>
+</main>
+
+<script src="/openseadragon/openseadragon.js"></script>
+<script src="/build/openseadragon/flex-renderer.js"></script>
+<script src="./synthetic-pathology-sources.js"></script>
+<script src="./modular-shader-layer-demo.js"></script>
+
 </body>
 </html>

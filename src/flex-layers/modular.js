@@ -29,11 +29,11 @@
                 return [];
             }
 
-            static get defaultControls() {
-                return {
-                    opacity: false
-                };
-            }
+            // static get defaultControls() {
+            //     return {
+            //         opacity: false
+            //     };
+            // }
 
             construct() {
                 const graphConfig = this.__shaderConfig.graph || {};
