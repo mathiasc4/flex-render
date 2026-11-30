@@ -2270,17 +2270,30 @@
                     const type = params.type || (controlDefinition.default && controlDefinition.default.type) || "";
                     const compatibleTypes = this._getCompatibleControlTypes(controlDefinition);
                     const commonFields = ["title", "default", "min", "max", "step", "interactive", "options"];
+                    const currentIsListed = compatibleTypes.some((descriptor) => descriptor.type === type);
+
+                    // Keep the stored type visible even when it is not offered, so the select shows
+                    // what is configured (and choosing a listed type still fires a change).
+                    const typeOptions = [
+                        type && !currentIsListed ?
+                            `<option value="${this._escapeHtml(type)}" selected disabled>${this._escapeHtml(type)} (current, not offered)</option>` :
+                            "",
+                        ...compatibleTypes.map((descriptor) => {
+                            const selected = descriptor.type === type ? "selected" : "";
+
+                            return `<option value="${this._escapeHtml(descriptor.type)}" ${selected}>${this._escapeHtml(descriptor.type)} (${this._escapeHtml(descriptor.glType)})</option>`;
+                        }),
+                        !compatibleTypes.length && !type ?
+                            '<option value="" selected disabled>No compatible control types</option>' :
+                            ""
+                    ].join("");
 
                     return [
                         `<fieldset class="fr-node-graph-editor__control" data-control-name="${this._escapeHtml(controlName)}">`,
                         `<legend>${this._escapeHtml(controlName)}</legend>`,
                         '<label class="fr-node-graph-editor__control-row">',
                         '<span>Type</span>',
-                        `<select class="fr-node-graph-editor__control-type" data-control-field="type">${compatibleTypes.map((descriptor) => {
-                            const selected = descriptor.type === type ? "selected" : "";
-
-                            return `<option value="${this._escapeHtml(descriptor.type)}" ${selected}>${this._escapeHtml(descriptor.type)} (${this._escapeHtml(descriptor.glType)})</option>`;
-                        }).join("")}</select>`,
+                        `<select class="fr-node-graph-editor__control-type" data-control-field="type">${typeOptions}</select>`,
                         '</label>',
                         ...commonFields
                             .filter((fieldName) => this._shouldShowControlField(params, fieldName))
@@ -2746,7 +2759,7 @@
          * @returns {void}
          */
         _setControlTypeFromInspector(nodeId, controlName, type) {
-            const descriptor = $.FlexRenderer.UIControls.describeType(type);
+            const descriptor = this._describeControlType(type);
             const graphConfig = this._draftGraphConfig;
             const nodeConfig = graphConfig.nodes && graphConfig.nodes[nodeId];
             const NodeClass = nodeConfig ? this._getNodeClass(nodeConfig.type) : null;
@@ -2875,11 +2888,7 @@
          * @returns {object[]} Compatible UI control descriptors.
          */
         _getCompatibleControlTypes(controlDefinition) {
-            if (!$.FlexRenderer.UIControls || typeof $.FlexRenderer.UIControls.describeTypes !== "function") {
-                return [];
-            }
-
-            const descriptors = $.FlexRenderer.UIControls.describeTypes();
+            const descriptors = this._describeControlTypes();
 
             if (!controlDefinition || typeof controlDefinition.accepts !== "function") {
                 return descriptors;
@@ -2892,6 +2901,142 @@
                     return false;
                 }
             });
+        }
+
+        /**
+         * Describe every registered UI control type as `{type, glType, defaults}`.
+         *
+         * Uses `UIControls.describeTypes()` when the UIControls build provides it. Otherwise each
+         * type from `UIControls.types()` is built once with `UIControls.build()` against a probe
+         * layer (the approach ShaderConfigurator uses) to read its GLSL type and default params.
+         * The result is cached per editor instance.
+         *
+         * @private
+         * @returns {Array<{type: string, glType: string, defaults: object}>} Control type descriptors.
+         */
+        _describeControlTypes() {
+            if (this._controlTypeDescriptors) {
+                return this._controlTypeDescriptors;
+            }
+
+            const UIControls = $.FlexRenderer.UIControls;
+            let descriptors = [];
+
+            if (UIControls && typeof UIControls.describeTypes === "function") {
+                descriptors = UIControls.describeTypes() || [];
+            } else if (UIControls && typeof UIControls.types === "function" && typeof UIControls.build === "function") {
+                const owner = this._createControlProbeOwner();
+
+                if (owner) {
+                    for (const type of UIControls.types()) {
+                        try {
+                            const control = UIControls.build(owner, type, {
+                                default: { type: type },
+                                accepts: () => true
+                            }, Date.now(), {});
+
+                            descriptors.push({
+                                type: type,
+                                glType: control.type,
+                                defaults: this._readControlTypeDefaults(control)
+                            });
+                        } catch (e) {
+                            $.console.warn(`ShaderNodeGraphEditor: UI control type '${type}' could not be described and is not offered.`, e);
+                        }
+                    }
+                }
+            }
+
+            if (!descriptors.length) {
+                $.console.warn("ShaderNodeGraphEditor: no UI control types could be described; control types cannot be changed.");
+            }
+
+            this._controlTypeDescriptors = descriptors;
+
+            return descriptors;
+        }
+
+        /**
+         * Return the descriptor of one UI control type.
+         *
+         * @private
+         * @param {string} type - UI control type.
+         * @returns {?{type: string, glType: string, defaults: object}} Descriptor, or null when unknown.
+         */
+        _describeControlType(type) {
+            return this._describeControlTypes().find((descriptor) => descriptor.type === type) || null;
+        }
+
+        /**
+         * Read the default params of a built UI control as plain JSON data.
+         *
+         * @private
+         * @param {object} control - Built UI control.
+         * @returns {object} Default params (functions and other non-JSON values dropped).
+         */
+        _readControlTypeDefaults(control) {
+            let defaults;
+
+            try {
+                defaults = control.supports || control.params || {};
+            } catch (e) {
+                defaults = {};
+            }
+
+            try {
+                return JSON.parse(JSON.stringify(defaults)) || {};
+            } catch (e) {
+                return {};
+            }
+        }
+
+        /**
+         * Create a throwaway layer to own probe UI controls built by _describeControlTypes().
+         *
+         * Mirrors the probe ShaderConfigurator builds for the same purpose.
+         *
+         * @private
+         * @returns {?object} Constructed layer, or null when no "identity" layer is registered.
+         */
+        _createControlProbeOwner() {
+            const Registry = $.FlexRenderer.ShaderLayerRegistry;
+            const ShaderLayer = Registry && typeof Registry.get === "function" ? Registry.get("identity") : undefined;
+
+            if (!ShaderLayer) {
+                $.console.warn("ShaderNodeGraphEditor: the 'identity' ShaderLayer is not registered; UI control types cannot be described.");
+                return null;
+            }
+
+            try {
+                const owner = new ShaderLayer("fr_node_graph_editor_probe", {
+                    shaderConfig: {
+                        id: "fr_node_graph_editor_probe",
+                        name: "Layer",
+                        type: "identity",
+                        visible: 1,
+                        fixed: false,
+                        tiledImages: [0],
+                        params: {},
+                        cache: {}
+                    },
+                    backend: {
+                        supportedUseModes: ["show"],
+                        includeGlobalCode: () => {}
+                    },
+                    params: {},
+                    interactive: false,
+                    invalidate: () => {},
+                    rebuild: () => {},
+                    refetch: () => {}
+                });
+
+                owner.construct({}, [0]);
+
+                return owner;
+            } catch (e) {
+                $.console.warn("ShaderNodeGraphEditor: could not create the probe layer for UI control types.", e);
+                return null;
+            }
         }
 
         /**
