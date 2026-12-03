@@ -252,4 +252,66 @@
         }
     );
 
+    $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register(
+        "sobel",
+        {
+            nodes: {
+                src_rgb: {  // eslint-disable-line camelcase
+                    type: "sample",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0, 1, 2],
+                        mode: 1,
+                    },
+                },
+                src_a: {  // eslint-disable-line camelcase
+                    type: "sample",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [3],
+                        mode: 0,
+                    },
+                },
+                sobel_gradient: {  // eslint-disable-line camelcase
+                    type: "sobel-gradient",
+                    params: {
+                        channelCount: 3,
+                    },
+                    inputs: {
+                        top_left: "src_rgb.top_left",  // eslint-disable-line camelcase
+                        top: "src_rgb.top",
+                        top_right: "src_rgb.top_right",  // eslint-disable-line camelcase
+                        left: "src_rgb.left",
+                        center: "src_rgb.center",
+                        right: "src_rgb.right",
+                        bottom_left: "src_rgb.bottom_left",  // eslint-disable-line camelcase
+                        bottom: "src_rgb.bottom",
+                        bottom_right: "src_rgb.bottom_right",  // eslint-disable-line camelcase
+                    },
+                },
+                gradient_magnitude: {  // eslint-disable-line camelcase
+                    type: "gradient-magnitude",
+                    params: {
+                        channelCount: 3,
+                    },
+                    inputs: {
+                        gx: "sobel_gradient.gx",
+                        gy: "sobel_gradient.gy",
+                    },
+                },
+                colorize: {
+                    type: "colorize",
+                    params: {
+                        grayscale: true,
+                    },
+                    inputs: {
+                        value: "gradient_magnitude.magnitude",
+                        alpha: "src_a.value",
+                    },
+                }
+            },
+            output: "colorize.color",
+        },
+    );
+
 })(OpenSeadragon);

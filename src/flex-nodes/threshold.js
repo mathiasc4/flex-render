@@ -14,7 +14,7 @@
             }
 
             static description() {
-                return "Global threshold with five OpenCV-like modes (binary, binary inverse, truncate, to zero, to zero inverse). Binary modes can be colorized with foreground and background colors.";
+                return "Threshold with five OpenCV-like modes (binary, inverse-binary truncate, to-zero, inverse-to-zero). Binary modes can be colorized with foreground and background colors.";
             }
 
             static paramSchemas() {
@@ -25,40 +25,40 @@
                 return new Map([
                     ["threshold", {
                         default: {
+                            title: "Threshold",
                             type: "range",
                             default: 0.5,
                             min: 0,
                             max: 1,
-                            step: 0.005,
-                            title: "Threshold"
+                            step: 0.001,
                         },
-                        accepts: (type) => type === "float"
+                        accepts: (type) => type === "float",
                     }],
                     ["max_value", {
                         default: {
+                            title: "Max Value",
                             type: "range",
                             default: 1.0,
                             min: 0,
                             max: 1,
-                            step: 0.005,
-                            title: "Max value"
+                            step: 0.001,
                         },
-                        accepts: (type) => type === "float"
+                        accepts: (type) => type === "float",
                     }],
-                    ["version", {
+                    ["mode", {
                         default: {
+                            title: "Mode",
                             type: "select",
                             default: 0,
-                            title: "Mode",
                             options: [
                                 { value: 0, label: "Binary" },
-                                { value: 1, label: "Binary inv" },
+                                { value: 1, label: "Inverse Binary" },
                                 { value: 2, label: "Trunc" },
-                                { value: 3, label: "To zero" },
-                                { value: 4, label: "To zero inv" }
+                                { value: 3, label: "To Zero" },
+                                { value: 4, label: "Inverse To Zero" }
                             ]
                         },
-                        accepts: (type) => type === "int"
+                        accepts: (type) => type === "int",
                     }],
                     ["colorize_binary", {
                         default: {
@@ -125,7 +125,7 @@
 float ${src} = ${context.getInput(this, "value")};
 float ${thr} = ${control("threshold").sample()};
 float ${maxv} = ${control("max_value").sample()};
-int ${mode} = int(${control("version").sample()});
+int ${mode} = int(${control("mode").sample()});
 
 float ${outv};
 if (${mode} == 0) {               // THRESH_BINARY

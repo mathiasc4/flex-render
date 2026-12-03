@@ -369,7 +369,7 @@ $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register("grid", {
     output: "grid.color",
 });
 
-$.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register("gridheatmap", {
+$.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register("grid_heatmap", {
     nodes: {
         src: {
             type: "sample",

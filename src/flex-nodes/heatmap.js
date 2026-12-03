@@ -143,4 +143,26 @@ if (${showsName}) {
         }
     );
 
+    $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register(
+        "heatmap",
+        {
+            nodes: {
+                src: {
+                    type: "sample",
+                    params: {
+                        sourceIndex: 0,
+                        channelIndexes: [0],
+                        mode: 0,
+                    },
+                },
+                heatmap: {
+                    type: "heatmap",
+                    inputs: { value: "src.value" },
+                    controls: { color: "#fff700" },
+                }
+            },
+            output: "heatmap.color",
+        },
+    );
+
 })(OpenSeadragon);

@@ -49,7 +49,7 @@ module.exports = function(grunt) {
             "src/flex-nodes/stain-separation.js",
             "src/flex-nodes/texture.js",
             "src/flex-nodes/threshold.js",
-            "src/flex-nodes/over.js",
+            "src/flex-nodes/blend.js",
             "src/flex-node-graph-editor.js",
             "src/flex-controls/basic-controls.js",
             "src/flex-controls/advanced-controls.js",

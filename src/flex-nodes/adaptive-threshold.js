@@ -240,14 +240,17 @@ vec4 ${color} = vec4(mix(${control("bg_color").sample()}, ${control("fg_color").
         }
     );
 
-    $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register("adaptive_threshold", {
-        nodes: {
-            threshold: {
-                type: "adaptive-threshold",
-                params: { sourceIndex: 0, channelIndex: 0 },
+    $.FlexRenderer.ShaderNodeGraphConfigTemplateRegistry.register(
+        "adaptive_threshold",
+        {
+            nodes: {
+                adaptive_threshold: {  // eslint-disable-line camelcase
+                    type: "adaptive-threshold",
+                    params: { sourceIndex: 0, channelIndex: 0 },
+                },
             },
+            output: "adaptive_threshold.color",
         },
-        output: "threshold.color",
-    });
+    );
 
 })(OpenSeadragon);
