@@ -27,6 +27,7 @@ module.exports = function(grunt) {
         releaseRoot = "../site-build/built-openseadragon/",
         coverageDir = 'coverage/' + dateFormat(new Date(), 'yyyymmdd-HHMMss'),
         sources = [
+            "src/profiler.js",
             "src/flex-renderer.js",
             "src/colormaps.js",
             "src/flex-shader-layer.js",
