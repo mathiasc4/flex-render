@@ -605,6 +605,8 @@
      *
      * @property {boolean} [renderDiagnostics=true] if true, first-pass diagnostic regions are rendered when provided
      *
+     * @property {boolean | ProfilerOptions} [profiling=false] - Enable render timing; `true` uses the defaults. See {@link OpenSeadragon.Profiler}. Can be changed later with `setProfiling(...)`.
+     *
      * @property {string} [backgroundColor="#00000000"] #RGB or #RGBA hex, default undefined - transparent
      * @property {number[]} [presentationClearColor=[1,1,1,1]] RGBA in [0,1] the presentation
      *      canvas is cleared to each frame — the backdrop a translucent layer blends toward.
@@ -628,6 +630,8 @@
      * @property {boolean} canvasOptions.premultipliedAlpha
      * @property {boolean} canvasOptions.stencil
      */
+
+    const Profiler = $.Profiler;
 
     /**
      * WebGL Renderer for OpenSeadragon.
@@ -733,6 +737,24 @@
             this._inspectorState = this.constructor.normalizeInspectorState();
             this._interactionState = this.constructor.normalizeInteractionState();
 
+            /**
+             * Timing profiler, or null when profiling is off. A disabled profiler costs one branch per hook.
+             *
+             * @private
+             * @type {OpenSeadragon.Profiler | null}
+             */
+            this._profiler = null;
+
+            /**
+             * GPU timer-query state for this renderer's private context. In shared-context mode
+             * the state lives on the shared entry instead, because queries belong to the context.
+             * Undefined until a profiler first asks for it; null when timer queries are unsupported.
+             *
+             * @private
+             * @type {object | null | undefined}
+             */
+            this.__profilerGpu = undefined;
+
             this.canvasContextOptions = this.constructor.normalizeCanvasOptions(options.canvasOptions);
             this._sharedContextKey = this.constructor.normalizeSharedContextKey(options.sharedContextKey);
             this._sharedContextEntry = null;
@@ -805,6 +827,9 @@
                             __currentGLProgram: null,
                             lost: false,
                             restored: false,
+                            // GPU timer-query pool shared by every profiler on this context;
+                            // see OpenSeadragon.Profiler. Created lazily.
+                            __profilerGpu: undefined,
                             busy: false,
                             activeRenderer: null,
                             ignoredReconfigurationCount: 0,
@@ -820,6 +845,9 @@
                             entry.lost = true;
                             entry.restored = false;
                             entry.__currentGLProgram = null;
+
+                            // Query objects die with the context; resolve whatever was pending.
+                            Profiler.dropGpuState(entry, Profiler.GPU_CONTEXT_LOST);
 
                             for (const renderer of entry.renderers) {
                                 renderer._contextLost = true;
@@ -909,6 +937,10 @@
             // precision qualifiers on the very first build. No programs exist yet, so nothing
             // is rebuilt and no textures are allocated here.
             this._applyColorTargetPrecision({ reallocate: false });
+
+            if (options.profiling) {
+                this.setProfiling(options.profiling);
+            }
 
             // Should be last call of the constructor to make sure everything is initialized
             this.backend.init();
@@ -1724,12 +1756,31 @@
             }
 
             const program = this._programImplementations[this.backend.firstPassProgramKey];
+            const prof = this._profiler;
+            let result;
+            let completed = false;
 
-            if (this.useProgram(program, "first-pass")) {
-                program.load();
+            // Opens a standalone frame when called outside render().
+            if (prof) {
+                prof.passBegin(Profiler.PASS_FIRST);
             }
 
-            const result = program.use(this.__firstPassResult, source, undefined);
+            try {
+                if (this.useProgram(program, "first-pass")) {
+                    program.load();
+
+                    if (prof) {
+                        prof.markPass(Profiler.PASS_FIRST, "programLoaded", true);
+                    }
+                }
+
+                result = program.use(this.__firstPassResult, source, undefined);
+                completed = true;
+            } finally {
+                if (prof) {
+                    prof.passEnd(Profiler.PASS_FIRST, !completed);
+                }
+            }
 
             if (this.debug) {
                 this._showOffscreenMatrix(result, {scale: 0.5, pad: 8});
@@ -1781,40 +1832,61 @@
                 };
             }
 
-            if (this.backend && typeof this.backend.processSecondPassWithInspector === "function") {
-                const inspectorState = this.getInspectorState();
-                if (inspectorState && inspectorState.enabled && inspectorState.mode === "lens-zoom") {
-                    const inspectorResult = this.backend.processSecondPassWithInspector(renderArray, options);
+            const prof = this._profiler;
+            let completed = false;
 
-                    return inspectorResult || {
-                        textureDepth: 0,
-                        stencilDepth: 0,
-                        texture: undefined,
-                        stencil: undefined,
-                        rendered: true,
-                        pass: "second-pass",
-                        reason: "inspector-compositor-returned-no-output"
-                    };
+            // Opened after the empty-array return on purpose: a no-op is not a cheap pass.
+            // Opens a standalone frame when called outside render().
+            if (prof) {
+                prof.passBegin(Profiler.PASS_SECOND);
+            }
+
+            try {
+                if (this.backend && typeof this.backend.processSecondPassWithInspector === "function") {
+                    const inspectorState = this.getInspectorState();
+                    if (inspectorState && inspectorState.enabled && inspectorState.mode === "lens-zoom") {
+                        const inspectorResult = this.backend.processSecondPassWithInspector(renderArray, options);
+                        completed = true;
+
+                        return inspectorResult || {
+                            textureDepth: 0,
+                            stencilDepth: 0,
+                            texture: undefined,
+                            stencil: undefined,
+                            rendered: true,
+                            pass: "second-pass",
+                            reason: "inspector-compositor-returned-no-output"
+                        };
+                    }
+                }
+
+                const program = this._programImplementations[this.backend.secondPassProgramKey];
+
+                if (this.useProgram(program, "second-pass")) {
+                    program.load(renderArray);
+
+                    if (prof) {
+                        prof.markPass(Profiler.PASS_SECOND, "programLoaded", true);
+                    }
+                }
+
+                const result = program.use(this.__firstPassResult, renderArray, options);
+                completed = true;
+
+                return result || {
+                    textureDepth: 0,
+                    stencilDepth: 0,
+                    texture: undefined,
+                    stencil: undefined,
+                    rendered: true,
+                    pass: "second-pass",
+                    reason: "second-pass-program-returned-no-output"
+                };
+            } finally {
+                if (prof) {
+                    prof.passEnd(Profiler.PASS_SECOND, !completed);
                 }
             }
-
-            const program = this._programImplementations[this.backend.secondPassProgramKey];
-
-            if (this.useProgram(program, "second-pass")) {
-                program.load(renderArray);
-            }
-
-            const result = program.use(this.__firstPassResult, renderArray, options);
-
-            return result || {
-                textureDepth: 0,
-                stencilDepth: 0,
-                texture: undefined,
-                stencil: undefined,
-                rendered: true,
-                pass: "second-pass",
-                reason: "second-pass-program-returned-no-output"
-            };
         }
 
         /**
@@ -1861,42 +1933,63 @@
                 throw new Error("$.FlexRenderer::renderSecondPassToOutput: active backend does not support shared-context presentation transfer.");
             }
 
-            const width = Math.max(1, this._renderWidth || this.getPresentationCanvas().width || 1);
-            const height = Math.max(1, this._renderHeight || this.getPresentationCanvas().height || 1);
+            // The second pass and the presentation transfer belong to one standalone frame, so
+            // the present timings land next to the pass they present.
+            const prof = this._profiler;
+            const ownsFrame = !!prof && prof.beginFrame(Profiler.KIND_STANDALONE);
+            let completed = false;
 
-            this._finalColorTarget = this.backend.ensureColorTarget(
-                this._finalColorTarget,
-                width,
-                height,
-                { filter: this.gl.LINEAR }
-            );
+            try {
+                const width = Math.max(1, this._renderWidth || this.getPresentationCanvas().width || 1);
+                const height = Math.max(1, this._renderHeight || this.getPresentationCanvas().height || 1);
 
-            let result;
+                this._finalColorTarget = this.backend.ensureColorTarget(
+                    this._finalColorTarget,
+                    width,
+                    height,
+                    { filter: this.gl.LINEAR }
+                );
 
-            if (Array.isArray(renderArray) && renderArray.length) {
-                result = this.renderSecondPass(renderArray, $.extend(true, {}, options || {}, {
-                    framebuffer: this._finalColorTarget.framebuffer,
-                    width: width,
-                    height: height
-                }));
-            } else {
-                // Keeps the shape renderSecondPass returns for an empty array, so a caller
-                // cannot tell the two entry points apart by their result.
-                result = this.renderSecondPass([], options);
+                let result;
+
+                if (Array.isArray(renderArray) && renderArray.length) {
+                    result = this.renderSecondPass(renderArray, $.extend(true, {}, options || {}, {
+                        framebuffer: this._finalColorTarget.framebuffer,
+                        width: width,
+                        height: height
+                    }));
+                } else {
+                    // Keeps the shape renderSecondPass returns for an empty array, so a caller
+                    // cannot tell the two entry points apart by their result.
+                    result = this.renderSecondPass([], options);
+                }
+
+                this.__finalPassResult = this._finalColorTarget;
+
+                // Runs on the empty path too: the transfer is what makes the cleared target
+                // visible on the presentation canvas.
+                if (prof) {
+                    prof.spanBegin(Profiler.SPAN_PRESENT);
+                }
+
+                this.backend.presentColorTargetToCanvas(
+                    this._finalColorTarget,
+                    this.getPresentationCanvas(),
+                );
+
+                if (prof) {
+                    prof.spanEnd(Profiler.SPAN_PRESENT);
+                }
+
+                this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+
+                completed = true;
+                return result;
+            } finally {
+                if (ownsFrame) {
+                    prof.endFrame(!completed);
+                }
             }
-
-            this.__finalPassResult = this._finalColorTarget;
-
-            // Runs on the empty path too: the transfer is what makes the cleared target
-            // visible on the presentation canvas.
-            this.backend.presentColorTargetToCanvas(
-                this._finalColorTarget,
-                this.getPresentationCanvas(),
-            );
-
-            this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-
-            return result;
         }
 
         /**
@@ -2044,26 +2137,80 @@
                 throw new TypeError("$.FlexRenderer::render: frame.secondPass must be an array.");
             }
 
+            const prof = this._profiler;
+            const ownsFrame = !!prof && prof.beginFrame(Profiler.KIND_RENDER);
+            let completed = false;
+
+            try {
+                this._renderFrame(frame, options, prof);
+                completed = true;
+            } finally {
+                // A skipped frame returns normally but has already recorded its outcome;
+                // endFrame(true) only marks frames that are still "rendered" as errors.
+                if (ownsFrame) {
+                    prof.endFrame(!completed);
+                }
+            }
+        }
+
+        /**
+         * Body of `render(...)` after argument validation.
+         *
+         * Split out so the profiler frame can wrap every exit path - including the early
+         * returns for skipped shared-context frames - in a single try/finally.
+         *
+         * @private
+         * @param {RenderFrame} frame - Prepared render frame, already validated by `render(...)`.
+         * @param {RenderOptions} options - Render options.
+         * @param {OpenSeadragon.Profiler | null} prof - The profiler captured by `render(...)`, or null when profiling is off.
+         */
+        _renderFrame(frame, options, prof) {
             const sharedEntry = this._sharedContextEntry;
 
             if (!sharedEntry) {
+                // Sync mode only: drain GPU work queued before this frame started.
+                if (prof) {
+                    prof.inheritedWait();
+                }
+
                 // clearOutput, not _clearToPresentationBackdrop: the previous frame does not
                 // reliably leave the default framebuffer bound. The first-pass program never
                 // rebinds on exit, and renderSecondPass binds nothing on an empty render
                 // array, so a bare clear here can land on the offscreen color attachment.
+                if (prof) {
+                    prof.regionBegin(Profiler.REGION_FRAME_SETUP);
+                }
+
                 this.clearOutput();
+
+                if (prof) {
+                    prof.regionEnd(Profiler.REGION_FRAME_SETUP);
+                }
 
                 this.renderFirstPass(frame.firstPass);
                 this.__finalPassResult = this.renderSecondPass(frame.secondPass, options.secondPassOptions);
 
+                if (prof) {
+                    prof.block(Profiler.BLOCK_FINISH);
+                }
+
                 this.gl.finish();
+
+                if (prof) {
+                    prof.unblock();
+                }
+
                 return;
             }
 
             if (sharedEntry.lost || this._contextLost) {
+                if (prof) {
+                    prof.setOutcome(Profiler.OUTCOME_SKIPPED_CONTEXT_LOST);
+                }
+
                 sharedEntry.contextLostSkipCount++;
-                this._warningCounts["shared-context-lost-render-skip"] =
-                    (this._warningCounts["shared-context-lost-render-skip"] || 0) + 1;
+
+                this._warningCounts["shared-context-lost-render-skip"] = (this._warningCounts["shared-context-lost-render-skip"] || 0) + 1;
 
                 if (!this._warningsEmitted.has("shared-context-lost-render-skip")) {
                     this._warningsEmitted.add("shared-context-lost-render-skip");
@@ -2074,13 +2221,19 @@
 
                 this.__firstPassResult = null;
                 this.__finalPassResult = null;
+
                 return;
             }
 
             if (sharedEntry.busy) {
+                // Recorded before the possible throw below, so the frame keeps its real outcome.
+                if (prof) {
+                    prof.setOutcome(Profiler.OUTCOME_SKIPPED_BUSY, sharedEntry.activeRenderer);
+                }
+
                 sharedEntry.busySkipCount++;
-                this._warningCounts["shared-context-busy-render-skip"] =
-                    (this._warningCounts["shared-context-busy-render-skip"] || 0) + 1;
+
+                this._warningCounts["shared-context-busy-render-skip"] = (this._warningCounts["shared-context-busy-render-skip"] || 0) + 1;
 
                 const activeRenderer = sharedEntry.activeRenderer;
                 const message =
@@ -2114,6 +2267,17 @@
                     throw new Error("$.FlexRenderer::render: active backend does not support shared-context presentation transfer.");
                 }
 
+                // Sync mode only: GPU work left on the shared context by other renderers or by
+                // uploads made between renders. Measured after the busy flag is taken, so it
+                // cannot include a sibling renderer's frame that is still being submitted.
+                if (prof) {
+                    prof.inheritedWait();
+                }
+
+                if (prof) {
+                    prof.regionBegin(Profiler.REGION_FRAME_SETUP);
+                }
+
                 this._finalColorTarget = this.backend.ensureColorTarget(
                     this._finalColorTarget,
                     width,
@@ -2123,10 +2287,22 @@
 
                 this.clearOutput();
 
+                if (prof) {
+                    prof.regionEnd(Profiler.REGION_FRAME_SETUP);
+                }
+
                 this.renderFirstPass(frame.firstPass);
 
                 if (typeof this.backend.clearColorTarget === "function") {
+                    if (prof) {
+                        prof.regionBegin(Profiler.REGION_TARGET_CLEAR);
+                    }
+
                     this.backend.clearColorTarget(this._finalColorTarget, [0, 0, 0, 0]);
+
+                    if (prof) {
+                        prof.regionEnd(Profiler.REGION_TARGET_CLEAR);
+                    }
                 }
 
                 if (frame.secondPass.length) {
@@ -2139,12 +2315,28 @@
 
                 this.__finalPassResult = this._finalColorTarget;
 
+                if (prof) {
+                    prof.spanBegin(Profiler.SPAN_PRESENT);
+                }
+
                 this.backend.presentColorTargetToCanvas(
                     this._finalColorTarget,
                     this.getPresentationCanvas(),
                 );
 
+                if (prof) {
+                    prof.spanEnd(Profiler.SPAN_PRESENT);
+                }
+
+                if (prof) {
+                    prof.block(Profiler.BLOCK_FINISH);
+                }
+
                 this.gl.finish();
+
+                if (prof) {
+                    prof.unblock();
+                }
             } finally {
                 this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
 
@@ -3423,7 +3615,111 @@
             if (!this.backend || typeof this.backend.renderSecondPassToTexture !== 'function') {
                 throw new Error('Active WebGL implementation does not support second-pass texture targets.');
             }
-            return this.backend.renderSecondPassToTexture(renderArray, options);
+
+            const prof = this._profiler;
+
+            // An empty array only clears the target, so it is not timed as a pass - the same
+            // rule renderSecondPass applies.
+            if (!prof || !Array.isArray(renderArray) || !renderArray.length) {
+                return this.backend.renderSecondPassToTexture(renderArray, options);
+            }
+
+            let completed = false;
+            prof.passBegin(Profiler.PASS_SECOND);
+            try {
+                const target = this.backend.renderSecondPassToTexture(renderArray, options);
+                completed = true;
+                return target;
+            } finally {
+                prof.passEnd(Profiler.PASS_SECOND, !completed);
+            }
+        }
+
+        // PROFILING
+
+        /**
+         * Enable, reconfigure, or disable render timing.
+         *
+         * Passing options that differ from the current ones starts a fresh profile: recorded
+         * frames from a different mode must never be mixed with the new ones. Passing the
+         * same options again keeps the current profile.
+         *
+         * @param {boolean | ProfilerOptions} options - `true` for defaults, `false` to disable.
+         * @returns {boolean} Whether profiling is now enabled.
+         *
+         * @instance
+         * @memberof OpenSeadragon.FlexRenderer#
+         */
+        setProfiling(options) {
+            if (!options) {
+                if (this._profiler) {
+                    this._profiler.destroy();
+                    this._profiler = null;
+                }
+                return false;
+            }
+
+            const normalized = Profiler.normalizeOptions(options === true ? {} : options);
+
+            if (this._profiler && this._profiler.hasOptions(normalized)) {
+                return true;
+            }
+
+            if (this._profiler) {
+                this._profiler.destroy();
+            }
+
+            this._profiler = new Profiler(this, normalized);
+            return true;
+        }
+
+        /**
+         * Whether render timing is enabled.
+         *
+         * @returns {boolean} Whether render timing is enabled.
+         *
+         * @instance
+         * @memberof OpenSeadragon.FlexRenderer#
+         */
+        isProfiling() {
+            return !!this._profiler;
+        }
+
+        /**
+         * Recorded frames, oldest first, as JSON-safe copies. GPU results that became
+         * available since the last frame are collected first.
+         *
+         * @returns {Array<ProfileFrame> | null} Recorded frames, or null when profiling is off.
+         *
+         * @instance
+         * @memberof OpenSeadragon.FlexRenderer#
+         */
+        getProfileFrames() {
+            return this._profiler ? this._profiler.getFrames() : null;
+        }
+
+        /**
+         * Drop all recorded frames; options and mode are kept.
+         *
+         * @instance
+         * @memberof OpenSeadragon.FlexRenderer#
+         */
+        resetProfile() {
+            if (this._profiler) {
+                this._profiler.reset();
+            }
+        }
+
+        /**
+         * Frames, options and environment metadata in one JSON-safe object.
+         *
+         * @returns {ProfileExport | null} Exported profile, or null when profiling is off.
+         *
+         * @instance
+         * @memberof OpenSeadragon.FlexRenderer#
+         */
+        exportProfile() {
+            return this._profiler ? this._profiler.export() : null;
         }
 
         destroy() {
@@ -3434,6 +3730,17 @@
             this._destroyed = true;
 
             try {
+                if (this._profiler) {
+                    this._profiler.destroy();
+                    this._profiler = null;
+                }
+
+                // A private context owns its query pool; a shared one is released below, with
+                // the last renderer on the context.
+                if (!this._sharedContextEntry) {
+                    Profiler.releaseGpuState(this);
+                }
+
                 this.htmlReset();
                 this.deleteShaders();
 
@@ -3483,6 +3790,8 @@
                         if (entry.canvas && entry.handleContextRestored) {
                             entry.canvas.removeEventListener("webglcontextrestored", entry.handleContextRestored, false);
                         }
+
+                        Profiler.releaseGpuState(entry);
 
                         const ext = entry.gl.getExtension('WEBGL_lose_context');
                         if (ext) {

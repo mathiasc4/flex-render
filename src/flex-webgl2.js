@@ -1,5 +1,7 @@
 (function($) {
 
+    const Profiler = $.Profiler;
+
 class WebGL2 extends $.FlexRenderer.WebGLImplementation {
     /**
      * Create a WebGL 2.0 rendering implementation.
@@ -713,9 +715,32 @@ ${this.getShaderLayerStencilPassCode(shaderLayer)}
             scratch.imageData = context.createImageData(width, height);
         }
 
+        // Profiling: readPixels is recorded as time blocked on the GPU (it waits for every
+        // queued command, then copies), the flip and the canvas write as CPU spans. All three
+        // calls are no-ops behind the null check when profiling is off.
+        const prof = this.renderer && this.renderer._profiler;
+
+        if (prof) {
+            prof.presentPixels(width * height);
+        }
+
         gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+
+        if (prof) {
+            prof.block(Profiler.BLOCK_READ_PIXELS);
+        }
+
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, scratch.pixels);
+
+        if (prof) {
+            prof.unblock();
+        }
+
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+        if (prof) {
+            prof.spanBegin(Profiler.SPAN_PRESENT_FLIP);
+        }
 
         for (let y = 0; y < height; y++) {
             const srcStart = (height - 1 - y) * rowLength;
@@ -726,8 +751,20 @@ ${this.getShaderLayerStencilPassCode(shaderLayer)}
             );
         }
 
+        if (prof) {
+            prof.spanEnd(Profiler.SPAN_PRESENT_FLIP);
+        }
+
+        if (prof) {
+            prof.spanBegin(Profiler.SPAN_PRESENT_PUT_IMAGE_DATA);
+        }
+
         scratch.imageData.data.set(scratch.flippedPixels);
         context.putImageData(scratch.imageData, 0, 0);
+
+        if (prof) {
+            prof.spanEnd(Profiler.SPAN_PRESENT_PUT_IMAGE_DATA);
+        }
 
         return "read-pixels";
     }
@@ -750,13 +787,21 @@ ${this.getShaderLayerStencilPassCode(shaderLayer)}
             return target;
         }
 
+        const prof = this.renderer && this.renderer._profiler;
+
         const program = this.renderer.getProgram(this.secondPassProgramKey);
         if (this.renderer.useProgram(program, 'second-pass')) {
+            if (prof) {
+                prof.markPass(Profiler.PASS_SECOND, "programLoaded", true);
+            }
+
             program.load(renderArray);
         }
+
         program.use(this.renderer.__firstPassResult, renderArray, {
             framebuffer: target.framebuffer
         });
+
         return target;
     }
 
