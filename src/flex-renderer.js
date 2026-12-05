@@ -1,4 +1,233 @@
 (function($) {
+
+    /**
+     * @typedef {object} Diagnostic
+     * @property {"info" | "warning" | "error"} severity - Diagnostic severity.
+     * @property {string} code - Stable machine-readable diagnostic code.
+     * @property {string} [message] - Optional human-readable diagnostic message.
+     * @property {string} [source] - Optional diagnostic source identifier.
+     * @property {*} [details] - Optional additional diagnostic data.
+     */
+
+    /**
+     * A container for `Diagnostic`s.
+     *
+     * @implements {Iterable<Diagnostic>}
+     */
+    class DiagnosticBag {
+        constructor() {
+            /**
+             * @private
+             * @type {Array<Diagnostic>}
+             */
+            this._items = [];
+
+            /**
+             * @private
+             * @type {number}
+             */
+            this._warningCount = 0;
+
+            /**
+             * @private
+             * @type {number}
+             */
+            this._errorCount = 0;
+        }
+
+        /**
+         * Collected diagnostics in report order.
+         *
+         * @type {Readonly<Array<Diagnostic>>}
+         */
+        get items() {
+            return this._items;
+        }
+
+        /**
+         * @type {number}
+         */
+        get size() {
+            return this._items.length;
+        }
+
+        /**
+         * Whether the diagnostic bag contains warning diagnostics.
+         *
+         * @type {boolean}
+         */
+        get hasWarnings() {
+            return this._warningCount > 0;
+        }
+
+        /**
+         * Whether the diagnostic bag contains error diagnostics.
+         *
+         * @type {boolean}
+         */
+        get hasErrors() {
+            return this._errorCount > 0;
+        }
+
+        /**
+         * Adds a diagnostic to the bag.
+         *
+         * @param {Diagnostic} diagnostic
+         * @returns {void}
+         */
+        report(diagnostic) {
+            this._items.push(diagnostic);
+
+            switch (diagnostic.severity) {
+                case "warning": {
+                    this._warningCount += 1;
+                    break;
+                }
+
+                case "error": {
+                    this._errorCount += 1;
+                    break;
+                }
+            }
+        }
+
+        /**
+         * Adds all diagnostics in an iterable to the bag.
+         *
+         * Iterates over the iterable once.
+         *
+         * @param {Iterable<Diagnostic>} diagnostics
+         * @returns {void}
+         */
+        reportAll(diagnostics) {
+            for (const diagnostic of diagnostics) {
+                this.report(diagnostic);
+            }
+        }
+
+        /**
+         * Adds an info diagnostic to the bag.
+         *
+         * @param {string} code - Stable machine-readable diagnostic code.
+         * @param {string} [message] - Optional human-readable diagnostic message.
+         * @param {object} [options]
+         * @param {string} [options.source] - Optional diagnostic source identifier.
+         * @param {*} [options.details] - Optional additional diagnostic data.
+         * @returns {void}
+         */
+        info(code, message = undefined, { source, details } = {}) {
+            this.report({
+                severity: "info",
+                code: code,
+                message: message,
+                source: source,
+                details: details,
+            });
+        }
+
+        /**
+         * Adds a warning diagnostic to the bag.
+         *
+         * @param {string} code - Stable machine-readable diagnostic code.
+         * @param {string} [message] - Optional human-readable diagnostic message.
+         * @param {object} [options]
+         * @param {string} [options.source] - Optional diagnostic source identifier.
+         * @param {*} [options.details] - Optional additional diagnostic data.
+         * @returns {void}
+         */
+        warning(code, message = undefined, { source, details } = {}) {
+            this.report({
+                severity: "warning",
+                code: code,
+                message: message,
+                source: source,
+                details: details,
+            });
+        }
+
+        /**
+         * Adds an error diagnostic to the bag.
+         *
+         * @param {string} code - Stable machine-readable diagnostic code.
+         * @param {string} [message] - Optional human-readable diagnostic message.
+         * @param {object} [options]
+         * @param {string} [options.source] - Optional diagnostic source identifier.
+         * @param {*} [options.details] - Optional additional diagnostic data.
+         * @returns {void}
+         */
+        error(code, message = undefined, { source, details } = {}) {
+            this.report({
+                severity: "error",
+                code: code,
+                message: message,
+                source: source,
+                details: details,
+            });
+        }
+
+        /**
+         * Iterates over the collected diagnostics in report order.
+         *
+         * @returns {IterableIterator<Diagnostic>}
+         */
+        [Symbol.iterator]() {
+            return this._items[Symbol.iterator]();
+        }
+    }
+
+    /**
+     * Log an iterable of diagnostics using the OpenSeadragon console.
+     *
+     * Logs are of the format `[source] prefix - code - message`.
+     *
+     * Iterates the iterable once.
+     *
+     * @param {Iterable<Diagnostic>} diagnostics - Iterable of diagnostics to log.
+     * @param {string} [source] - Optional diagnostic source override.
+     * @param {string} [prefix] - Optional message prefix.
+     * @returns {void}
+     */
+    function logDiagnostics(diagnostics, source = undefined, prefix = undefined) {
+        for (const diagnostic of diagnostics) {
+            const _source = typeof source === "string" && source.length > 0 ? source : diagnostic.source;
+
+            const header = [
+                typeof _source === "string" && _source.length > 0 ? `[${_source}]` : "",
+                typeof prefix === "string" && prefix.length > 0 ? prefix : "",
+            ].filter(Boolean).join(" ");
+
+            const message = diagnostic.message;
+
+            const log = [
+                header,
+                diagnostic.code,
+                typeof message === "string" && message.length > 0 ? message : ""
+            ].filter(Boolean).join(" - ");
+
+            switch (diagnostic.severity) {
+                case "info": {
+                    $.console.info("%s", log, diagnostic);
+                    break;
+                }
+
+                case "warning": {
+                    $.console.warn("%s", log, diagnostic);
+                    break;
+                }
+
+                case "error": {
+                    $.console.error("%s", log, diagnostic);
+                    break;
+                }
+
+                default: {
+                    $.console.log("%s", log, diagnostic);
+                    break;
+                }
+            }
+        }
+    }
+
     /**
      * @typedef HTMLControlsHandler
      * Function that attaches HTML controls for ShaderLayer's controls to DOM.
@@ -4147,6 +4376,30 @@
     FlexRenderer.Program = Program;
 
     $.FlexRenderer = FlexRenderer;
+
+
+    /**
+     * A container for `Diagnostic`s.
+     *
+     * @memberof OpenSeadragon.FlexRenderer
+     */
+    $.FlexRenderer.DiagnosticBag = DiagnosticBag;
+
+
+    /**
+     * Log an iterable of diagnostics using the OpenSeadragon console.
+     *
+     * Logs are of the format `[source] prefix - code - message`.
+     *
+     * Iterates the iterable once.
+     *
+     * @param {Iterable<Diagnostic>} diagnostics - Iterable of diagnostics to log.
+     * @param {string} [source] - Optional diagnostic source override.
+     * @param {string} [prefix] - Optional message prefix.
+     * @returns {void}
+     * @memberof OpenSeadragon.FlexRenderer
+     */
+    $.FlexRenderer.logDiagnostics = logDiagnostics;
 
 
     /**
